@@ -1,0 +1,52 @@
+import { useEffect, useState } from 'react';
+import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
+import Navbar from './components/Navbar';
+import Footer from './components/Footer';
+import AuthModal from './components/AuthModal';
+import BerandaPublik from './pages/BerandaPublik';
+import JelajahiKegiatan from './pages/JelajahiKegiatan';
+import DetailKegiatan from './pages/DetailKegiatan';
+import KalenderKegiatan from './pages/KalenderKegiatan';
+
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+  return null;
+}
+
+function AppContent() {
+  const [authMode, setAuthMode] = useState<'masuk' | 'daftar' | null>(null);
+  const { pathname } = useLocation();
+  const showAvatar = pathname !== '/';
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#f8f9ff]">
+      <ScrollToTop />
+      <Navbar showAvatar={showAvatar} onOpenAuthModal={setAuthMode} />
+      <main className="flex-1">
+        <Routes>
+          <Route path="/" element={<BerandaPublik />} />
+          <Route path="/jelajahi" element={<JelajahiKegiatan />} />
+          <Route path="/kegiatan/:id" element={<DetailKegiatan />} />
+          <Route path="/kalender" element={<KalenderKegiatan />} />
+        </Routes>
+      </main>
+      <Footer />
+      <AuthModal
+        mode={authMode}
+        onClose={() => setAuthMode(null)}
+        onSwitchMode={(m) => setAuthMode(m)}
+      />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AppContent />
+    </BrowserRouter>
+  );
+}
