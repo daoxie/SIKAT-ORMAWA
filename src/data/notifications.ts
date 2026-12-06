@@ -1,6 +1,6 @@
 export interface AppNotification {
   id: number;
-  userId: number;
+  userId?: number;
   eventId: number | null;
   title: string;
   message: string;
@@ -97,24 +97,99 @@ export function formatRelativeTime(isoString: string): string {
   return formatWibDateTime(isoString);
 }
 
-export interface NotificationsFetchResult {
-  notifications: AppNotification[];
-  source: 'api' | 'preview';
+export interface NotificationsFetchOptions {
+  page?: number;
+  pageSize?: number;
+  unreadOnly?: boolean;
 }
 
-export async function fetchNotificationsFromApi(): Promise<NotificationsFetchResult> {
+export interface NotificationsFetchResult {
+  notifications: AppNotification[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+  unreadCount: number;
+  source: 'api' | 'preview';
+  error?: string;
+}
+
+export async function fetchNotificationsFromApi(
+  options: NotificationsFetchOptions = {},
+): Promise<NotificationsFetchResult> {
+  const page = options.page ?? 1;
+  const pageSize = options.pageSize ?? 20;
+  const unreadOnly = options.unreadOnly ?? false;
+  const params = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  if (unreadOnly) {
+    params.set('unreadOnly', 'true');
+  }
+
   try {
-    const response = await fetch('/api/notifications', { credentials: 'same-origin' });
+    const response = await fetch(`/api/notifications?${params.toString()}`, {
+      credentials: 'same-origin',
+    });
     if (!response.ok) {
-      return { notifications: SAMPLE_NOTIFICATIONS, source: 'preview' };
+      if (response.status === 404 || response.status >= 500) {
+        // Backend offline or route unavailable: use preview fallback
+        return {
+          notifications: SAMPLE_NOTIFICATIONS,
+          page: 1,
+          pageSize,
+          total: SAMPLE_NOTIFICATIONS.length,
+          totalPages: 1,
+          unreadCount: SAMPLE_NOTIFICATIONS.filter((n) => !n.readAt).length,
+          source: 'preview',
+        };
+      }
+      const errData = await response.json().catch(() => null);
+      return {
+        notifications: [],
+        page: 1,
+        pageSize,
+        total: 0,
+        totalPages: 0,
+        unreadCount: 0,
+        source: 'api',
+        error: errData?.error ?? 'Gagal memuat notifikasi dari server.',
+      };
     }
+
     const data = await response.json();
     if (Array.isArray(data?.notifications)) {
-      return { notifications: data.notifications as AppNotification[], source: 'api' };
+      const items = data.notifications as AppNotification[];
+      return {
+        notifications: items,
+        page: Number(data.page ?? page),
+        pageSize: Number(data.pageSize ?? pageSize),
+        total: Number(data.total ?? items.length),
+        totalPages: Number(data.totalPages ?? 1),
+        unreadCount: Number(data.unreadCount ?? items.filter((n) => !n.readAt).length),
+        source: 'api',
+      };
     }
-    return { notifications: SAMPLE_NOTIFICATIONS, source: 'preview' };
+    return {
+      notifications: SAMPLE_NOTIFICATIONS,
+      page: 1,
+      pageSize,
+      total: SAMPLE_NOTIFICATIONS.length,
+      totalPages: 1,
+      unreadCount: SAMPLE_NOTIFICATIONS.filter((n) => !n.readAt).length,
+      source: 'preview',
+    };
   } catch {
-    return { notifications: SAMPLE_NOTIFICATIONS, source: 'preview' };
+    return {
+      notifications: SAMPLE_NOTIFICATIONS,
+      page: 1,
+      pageSize,
+      total: SAMPLE_NOTIFICATIONS.length,
+      totalPages: 1,
+      unreadCount: SAMPLE_NOTIFICATIONS.filter((n) => !n.readAt).length,
+      source: 'preview',
+    };
   }
 }
 
@@ -130,14 +205,19 @@ export async function markNotificationReadOnApi(id: number): Promise<boolean> {
   }
 }
 
-export async function markAllNotificationsReadOnApi(): Promise<boolean> {
+export async function markAllNotificationsReadOnApi(): Promise<{ ok: boolean; unreadCount?: number }> {
   try {
     const response = await fetch('/api/notifications/read-all', {
       method: 'POST',
       credentials: 'same-origin',
     });
-    return response.ok;
+    if (!response.ok) return { ok: false };
+    const data = await response.json().catch(() => null);
+    return {
+      ok: true,
+      unreadCount: typeof data?.unreadCount === 'number' ? data.unreadCount : 0,
+    };
   } catch {
-    return false;
+    return { ok: false };
   }
 }
