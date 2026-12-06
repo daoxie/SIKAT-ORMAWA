@@ -1,0 +1,383 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Router, raw } from 'express';
+import pool from './db.js';
+import { requireAuth, requireOrganizationRole } from './auth.js';
+import { positiveId, text } from './validation.js';
+
+const router = Router();
+const uploadRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../uploads/events');
+const pdfBody = raw({ type: ['application/pdf', 'application/octet-stream'], limit: '10mb' });
+const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function scopedRole(role) {
+  return (request, response, next) => {
+    const organizationId = positiveId(request.params.organizationId);
+    if (!organizationId) return response.status(400).json({ error: 'ID organisasi tidak valid.' });
+    const allowed = request.auth.roles.some((assignment) =>
+      assignment.role === role && Number(assignment.organizationId) === organizationId);
+    if (!allowed) return response.status(403).json({ error: 'Hak akses organisasi tidak sesuai.' });
+    return next();
+  };
+}
+
+function dateTime(value) {
+  if (typeof value !== 'string' || !DATE_TIME.test(value)) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function parseEvent(body) {
+  const title = text(body?.title, 255);
+  const description = text(body?.description, 20000);
+  const location = text(body?.location, 255);
+  const requirements = body?.requirements == null ? null : text(body.requirements, 5000);
+  const startAt = dateTime(body?.startAt);
+  const endAt = dateTime(body?.endAt);
+  const registrationStart = body?.registrationStart == null ? null : dateTime(body.registrationStart);
+  const registrationEnd = body?.registrationEnd == null ? null : dateTime(body.registrationEnd);
+  const quota = Number(body?.quota);
+  const categoryId = body?.categoryId == null ? null : positiveId(body.categoryId);
+  const sessions = body?.sessions;
+  const targets = body?.targets;
+  if (!title || !description || !location || !startAt || !endAt || endAt <= startAt ||
+      !Number.isSafeInteger(quota) || quota < 1 || quota > 100000 ||
+      (body?.requirements != null && !requirements) ||
+      (body?.categoryId != null && !categoryId) ||
+      (registrationStart === null) !== (registrationEnd === null) ||
+      (body?.registrationStart != null && !registrationStart) ||
+      (body?.registrationEnd != null && !registrationEnd) ||
+      (registrationStart && (registrationEnd <= registrationStart || registrationEnd > startAt)) ||
+      !Array.isArray(sessions) || sessions.length < 1 || sessions.length > 20 ||
+      !Array.isArray(targets) || targets.length < 1 || targets.length > 20) return null;
+
+  const cleanSessions = sessions.map((session) => ({
+    name: text(session?.name, 150),
+    startAt: dateTime(session?.startAt),
+    endAt: dateTime(session?.endAt),
+  }));
+  if (cleanSessions.some((session) => !session.name || !session.startAt || !session.endAt ||
+      session.startAt < startAt || session.endAt > endAt || session.endAt <= session.startAt)) return null;
+  const orderedSessions = [...cleanSessions].sort((a, b) => a.startAt - b.startAt);
+  if (orderedSessions.some((session, index) => index > 0 && session.startAt < orderedSessions[index - 1].endAt)) return null;
+
+  const cleanTargets = targets.map((target) => {
+    if (target?.type === 'all' && target.studyProgramId == null && target.enrollmentYear == null) {
+      return { type: 'all', studyProgramId: null, enrollmentYear: null };
+    }
+    const studyProgramId = target?.studyProgramId == null ? null : positiveId(target.studyProgramId);
+    const enrollmentYear = target?.enrollmentYear == null ? null : Number(target.enrollmentYear);
+    if (target?.type !== 'restricted' || (!studyProgramId && !enrollmentYear) ||
+        (target?.studyProgramId != null && !studyProgramId) ||
+        (enrollmentYear != null && (!Number.isInteger(enrollmentYear) || enrollmentYear < 2000 || enrollmentYear > 2100))) return null;
+    return { type: 'restricted', studyProgramId, enrollmentYear };
+  });
+  if (cleanTargets.some((target) => !target) ||
+      (cleanTargets.some((target) => target.type === 'all') && cleanTargets.length !== 1)) return null;
+
+  return { title, description, location, requirements, startAt, endAt,
+    registrationStart, registrationEnd, quota, categoryId,
+    sessions: cleanSessions, targets: cleanTargets };
+}
+
+async function replaceSessionsAndTargets(connection, eventId, data) {
+  await connection.execute('DELETE FROM event_sessions WHERE event_id = ?', [eventId]);
+  await connection.execute('DELETE FROM event_targets WHERE event_id = ?', [eventId]);
+  for (const session of data.sessions) {
+    await connection.execute(
+      'INSERT INTO event_sessions (event_id, session_name, start_at, end_at) VALUES (?, ?, ?, ?)',
+      [eventId, session.name, session.startAt, session.endAt],
+    );
+  }
+  for (const target of data.targets) {
+    await connection.execute(
+      'INSERT INTO event_targets (event_id, target_type, study_program_id, enrollment_year) VALUES (?, ?, ?, ?)',
+      [eventId, target.type, target.studyProgramId, target.enrollmentYear],
+    );
+  }
+}
+
+async function validReferences(connection, data) {
+  if (data.categoryId) {
+    const [categories] = await connection.execute('SELECT id FROM event_categories WHERE id = ?', [data.categoryId]);
+    if (!categories.length) return false;
+  }
+  const programIds = [...new Set(data.targets.map((target) => target.studyProgramId).filter(Boolean))];
+  if (programIds.length) {
+    const [programs] = await connection.execute(
+      `SELECT id FROM study_programs WHERE id IN (${programIds.map(() => '?').join(',')})`,
+      programIds,
+    );
+    if (programs.length !== programIds.length) return false;
+  }
+  return true;
+}
+
+async function eventForUpdate(connection, organizationId, eventId) {
+  const [rows] = await connection.execute(
+    'SELECT id, created_by AS createdBy, approval_status AS status FROM events WHERE id = ? AND organization_id = ? FOR UPDATE',
+    [eventId, organizationId],
+  );
+  return rows[0];
+}
+
+async function logStatus(connection, actorId, eventId, from, to, reason) {
+  await connection.execute(
+    `INSERT INTO activity_logs (user_id, action, entity_type, entity_id, old_value, new_value, reason)
+     VALUES (?, 'event_status_changed', 'event', ?, ?, ?, ?)`,
+    [actorId, eventId, JSON.stringify({ status: from }), JSON.stringify({ status: to }), reason],
+  );
+}
+
+router.post('/organizations/:organizationId/events', requireAuth, scopedRole('admin_ormawa'), async (request, response) => {
+  const data = parseEvent(request.body);
+  if (!data) return response.status(400).json({ error: 'Data kegiatan, sesi, atau sasaran tidak valid.' });
+  const organizationId = positiveId(request.params.organizationId);
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    if (!(await validReferences(connection, data))) {
+      await connection.rollback();
+      return response.status(400).json({ error: 'Kategori atau program studi sasaran tidak ditemukan.' });
+    }
+    const [created] = await connection.execute(
+      `INSERT INTO events (organization_id, created_by, category_id, title, description, location,
+        start_at, end_at, quota, registration_start, registration_end, requirements)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [organizationId, request.auth.id, data.categoryId, data.title, data.description, data.location,
+        data.startAt, data.endAt, data.quota, data.registrationStart, data.registrationEnd, data.requirements],
+    );
+    await replaceSessionsAndTargets(connection, created.insertId, data);
+    await connection.commit();
+    return response.status(201).json({ event: { id: created.insertId, status: 'draft' } });
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+});
+
+router.put('/organizations/:organizationId/events/:eventId', requireAuth, scopedRole('admin_ormawa'), async (request, response) => {
+  const eventId = positiveId(request.params.eventId);
+  const data = parseEvent(request.body);
+  if (!eventId || !data) return response.status(400).json({ error: 'Data kegiatan, sesi, atau sasaran tidak valid.' });
+  const organizationId = positiveId(request.params.organizationId);
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const event = await eventForUpdate(connection, organizationId, eventId);
+    if (!event) {
+      await connection.rollback();
+      return response.status(404).json({ error: 'Kegiatan tidak ditemukan.' });
+    }
+    if (!['draft', 'revision'].includes(event.status)) {
+      await connection.rollback();
+      return response.status(409).json({ error: 'Kegiatan tidak dapat diubah pada status ini.' });
+    }
+    if (!(await validReferences(connection, data))) {
+      await connection.rollback();
+      return response.status(400).json({ error: 'Kategori atau program studi sasaran tidak ditemukan.' });
+    }
+    await connection.execute(
+      `UPDATE events SET category_id = ?, title = ?, description = ?, location = ?,
+       start_at = ?, end_at = ?, quota = ?, registration_start = ?, registration_end = ?, requirements = ?
+       WHERE id = ?`,
+      [data.categoryId, data.title, data.description, data.location, data.startAt, data.endAt,
+        data.quota, data.registrationStart, data.registrationEnd, data.requirements, eventId],
+    );
+    await replaceSessionsAndTargets(connection, eventId, data);
+    await connection.commit();
+    return response.json({ event: { id: eventId, status: event.status } });
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+});
+
+router.get('/organizations/:organizationId/events/:eventId', requireAuth,
+  requireOrganizationRole('admin_ormawa', 'pic_ormawa'), async (request, response) => {
+    const eventId = positiveId(request.params.eventId);
+    if (!eventId) return response.status(400).json({ error: 'ID kegiatan tidak valid.' });
+    const organizationId = positiveId(request.params.organizationId);
+    const [[event], [sessions], [targets], [documents]] = await Promise.all([
+      pool.execute('SELECT id, title, description, location, start_at AS startAt, end_at AS endAt, quota, requirements, approval_status AS status FROM events WHERE id = ? AND organization_id = ?', [eventId, organizationId]),
+      pool.execute('SELECT id, session_name AS name, start_at AS startAt, end_at AS endAt FROM event_sessions WHERE event_id = ? ORDER BY start_at', [eventId]),
+      pool.execute('SELECT id, target_type AS type, study_program_id AS studyProgramId, enrollment_year AS enrollmentYear FROM event_targets WHERE event_id = ?', [eventId]),
+      pool.execute('SELECT id, document_type AS type, file_name AS fileName, version FROM event_documents WHERE event_id = ? ORDER BY version DESC', [eventId]),
+    ]);
+    if (!event.length) return response.status(404).json({ error: 'Kegiatan tidak ditemukan.' });
+    return response.json({ event: event[0], sessions, targets, documents });
+  });
+
+router.get('/organizations/:organizationId/events/:eventId/documents/:documentId', requireAuth,
+  requireOrganizationRole('admin_ormawa', 'pic_ormawa'), async (request, response) => {
+    const eventId = positiveId(request.params.eventId);
+    const documentId = positiveId(request.params.documentId);
+    if (!eventId || !documentId) return response.status(400).json({ error: 'ID dokumen tidak valid.' });
+    const [documents] = await pool.execute(
+      `SELECT d.file_name AS fileName, d.file_path AS filePath
+       FROM event_documents d JOIN events e ON e.id = d.event_id
+       WHERE d.id = ? AND d.event_id = ? AND e.organization_id = ? LIMIT 1`,
+      [documentId, eventId, positiveId(request.params.organizationId)],
+    );
+    if (!documents.length) return response.status(404).json({ error: 'Dokumen tidak ditemukan.' });
+    const filePath = path.resolve(documents[0].filePath);
+    if (!filePath.startsWith(`${uploadRoot}${path.sep}`)) {
+      throw new Error('Document path outside upload directory');
+    }
+    return response.download(filePath, documents[0].fileName);
+  });
+
+router.post('/organizations/:organizationId/events/:eventId/documents', requireAuth, scopedRole('admin_ormawa'),
+  pdfBody, async (request, response) => {
+    const eventId = positiveId(request.params.eventId);
+    const organizationId = positiveId(request.params.organizationId);
+    const type = request.query.type;
+    if (!eventId || !['proposal', 'kak'].includes(type) || !Buffer.isBuffer(request.body) ||
+        request.body.length < 5 || request.body.subarray(0, 5).toString('ascii') !== '%PDF-') {
+      return response.status(400).json({ error: 'Unggah PDF proposal atau KAK yang valid.' });
+    }
+    const connection = await pool.getConnection();
+    let filePath;
+    try {
+      await connection.beginTransaction();
+      const event = await eventForUpdate(connection, organizationId, eventId);
+      if (!event) {
+        await connection.rollback();
+        return response.status(404).json({ error: 'Kegiatan tidak ditemukan.' });
+      }
+      if (!['draft', 'revision'].includes(event.status)) {
+        await connection.rollback();
+        return response.status(409).json({ error: 'Dokumen tidak dapat diubah pada status ini.' });
+      }
+      if (type === 'proposal' && event.status === 'draft') {
+        const [[{ documentCount }]] = await connection.execute(
+          'SELECT COUNT(*) AS documentCount FROM event_documents WHERE event_id = ? AND document_type = ?',
+          [eventId, type],
+        );
+        if (documentCount) {
+          await connection.rollback();
+          return response.status(409).json({ error: 'Proposal sudah tersedia. Unggah ulang setelah diminta revisi.' });
+        }
+      }
+      const [[{ latest }]] = await connection.execute(
+        'SELECT COALESCE(MAX(version), 0) AS latest FROM event_documents WHERE event_id = ? AND document_type = ?',
+        [eventId, type],
+      );
+      const version = latest + 1;
+      const directory = path.join(uploadRoot, String(eventId));
+      await mkdir(directory, { recursive: true });
+      filePath = path.join(directory, `${randomUUID()}.pdf`);
+      await writeFile(filePath, request.body, { flag: 'wx' });
+      const [created] = await connection.execute(
+        `INSERT INTO event_documents (event_id, uploaded_by, document_type, file_name, file_path, version)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [eventId, request.auth.id, type, `${type}-v${version}.pdf`, filePath, version],
+      );
+      await connection.commit();
+      return response.status(201).json({ document: { id: created.insertId, type, version } });
+    } catch (error) {
+      await connection.rollback();
+      if (filePath) await unlink(filePath).catch(() => {});
+      throw error;
+    } finally {
+      connection.release();
+    }
+  });
+
+router.post('/organizations/:organizationId/events/:eventId/submit', requireAuth, scopedRole('admin_ormawa'), async (request, response) => {
+  const eventId = positiveId(request.params.eventId);
+  if (!eventId) return response.status(400).json({ error: 'ID kegiatan tidak valid.' });
+  const organizationId = positiveId(request.params.organizationId);
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const event = await eventForUpdate(connection, organizationId, eventId);
+    if (!event) {
+      await connection.rollback();
+      return response.status(404).json({ error: 'Kegiatan tidak ditemukan.' });
+    }
+    if (!['draft', 'revision'].includes(event.status)) {
+      await connection.rollback();
+      return response.status(409).json({ error: 'Kegiatan sudah diajukan atau telah diputuskan.' });
+    }
+    const [[{ hasProposal, hasKak }]] = await connection.execute(
+      `SELECT SUM(document_type = 'proposal') AS hasProposal,
+              SUM(document_type = 'kak') AS hasKak
+       FROM event_documents WHERE event_id = ?`, [eventId],
+    );
+    if (!hasProposal || !hasKak) {
+      await connection.rollback();
+      return response.status(400).json({ error: 'Proposal dan KAK wajib diunggah sebelum pengajuan.' });
+    }
+    await connection.execute("UPDATE events SET approval_status = 'submitted' WHERE id = ?", [eventId]);
+    await logStatus(connection, request.auth.id, eventId, event.status, 'submitted', 'Pengajuan kegiatan oleh Admin Ormawa');
+    await connection.execute(
+      `INSERT INTO notifications (user_id, event_id, title, message)
+       SELECT ur.user_id, ?, 'Pengajuan kegiatan baru', ?
+       FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+       WHERE r.name = 'pic_ormawa' AND ur.organization_id = ? AND ur.revoked_at IS NULL`,
+      [eventId, `Kegiatan ${eventId} menunggu pemeriksaan.`, organizationId],
+    );
+    await connection.commit();
+    return response.json({ event: { id: eventId, status: 'submitted' } });
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+});
+
+router.post('/organizations/:organizationId/events/:eventId/review', requireAuth, scopedRole('pic_ormawa'), async (request, response) => {
+  const eventId = positiveId(request.params.eventId);
+  const decision = request.body?.decision;
+  const notes = request.body?.notes == null ? null : text(request.body.notes, 5000);
+  if (!eventId || !['approved', 'revision', 'rejected'].includes(decision) ||
+      (decision !== 'approved' && !notes) || (request.body?.notes != null && !notes)) {
+    return response.status(400).json({ error: 'Keputusan dan alasan pemeriksaan tidak valid.' });
+  }
+  const organizationId = positiveId(request.params.organizationId);
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const event = await eventForUpdate(connection, organizationId, eventId);
+    if (!event) {
+      await connection.rollback();
+      return response.status(404).json({ error: 'Kegiatan tidak ditemukan.' });
+    }
+    if (event.status !== 'submitted') {
+      await connection.rollback();
+      return response.status(409).json({ error: 'Hanya pengajuan terkirim yang dapat diperiksa.' });
+    }
+    await connection.execute(
+      `UPDATE events SET approval_status = ?, published_at =
+       IF(? = 'approved', UTC_TIMESTAMP(), NULL) WHERE id = ?`,
+      [decision, decision, eventId],
+    );
+    await connection.execute(
+      'INSERT INTO event_approvals (event_id, reviewer_id, status, notes) VALUES (?, ?, ?, ?)',
+      [eventId, request.auth.id, decision, notes],
+    );
+    await logStatus(connection, request.auth.id, eventId, event.status, decision,
+      notes ?? 'Disetujui oleh PIC');
+    await connection.execute(
+      'INSERT INTO notifications (user_id, event_id, title, message) VALUES (?, ?, ?, ?)',
+      [event.createdBy, eventId, 'Status pengajuan kegiatan', `Pengajuan kegiatan ${eventId}: ${decision}.`],
+    );
+    await connection.commit();
+    return response.json({ event: { id: eventId, status: decision } });
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+});
+
+export default router;

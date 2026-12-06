@@ -58,6 +58,23 @@ Semua endpoint berikut memakai sesi login super admin. Perubahan peran dan statu
 | `POST /api/admin/students/import` | `students`: array berisi 1–500 data mahasiswa; seluruh batch dibatalkan jika ada data tidak valid atau email ganda |
 | `POST /api/admin/students/:studentId/account` | `reason`; untuk akun baru juga perlu `name` dan `password`. Jika email sudah punya akun aktif, akun tersebut dihubungkan ke data mahasiswa. |
 
+### API pengajuan kegiatan
+
+Admin Ormawa dan PIC harus mempunyai peran aktif pada organisasi di URL. Semua waktu dikirim dalam ISO 8601 beserta zona waktu. Dokumen proposal dan KAK harus PDF dan maksimal 10 MB.
+
+| Endpoint | Fungsi |
+| --- | --- |
+| `POST /api/organizations/:organizationId/events` | Buat draft kegiatan dengan `title`, `description`, `location`, `startAt`, `endAt`, `quota`, `sessions`, dan `targets`; `registrationStart`, `registrationEnd`, `requirements`, `categoryId` opsional |
+| `PUT /api/organizations/:organizationId/events/:eventId` | Ubah draft atau pengajuan yang diminta revisi |
+| `POST /api/organizations/:organizationId/events/:eventId/documents?type=proposal` | Unggah PDF proposal; kirim body file mentah dengan `Content-Type: application/pdf` |
+| `POST /api/organizations/:organizationId/events/:eventId/documents?type=kak` | Unggah PDF KAK |
+| `GET /api/organizations/:organizationId/events/:eventId/documents/:documentId` | Unduh dokumen untuk Admin/PIC organisasi terkait |
+| `POST /api/organizations/:organizationId/events/:eventId/submit` | Ajukan setelah proposal dan KAK tersedia |
+| `POST /api/organizations/:organizationId/events/:eventId/review` | Keputusan PIC dengan `decision` (`approved`, `revision`, `rejected`); `notes` wajib untuk revisi/penolakan |
+| `GET /api/organizations/:organizationId/events/:eventId` | Lihat rincian, sesi, sasaran, dan dokumen |
+
+Pengajuan dan keputusan dicatat di `activity_logs`; notifikasi dibuat untuk PIC terkait dan Admin pengaju. Persetujuan mengisi `published_at`. Berkas disimpan pada `backend/uploads/events/` dan tidak masuk Git.
+
 Contoh: `POST /api/admin/organizations` dengan JSON `{"name":"UKM Contoh","type":"UKM"}`. Pemanggil harus sudah login lewat `POST /api/auth/login`; cookie sesi dikirim otomatis oleh browser pada origin yang sama. Belum ada halaman administrasi pada frontend.
 
 ## Status implementasi
