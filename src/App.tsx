@@ -7,6 +7,8 @@ import BerandaPublik from './pages/BerandaPublik';
 import JelajahiKegiatan from './pages/JelajahiKegiatan';
 import DetailKegiatan from './pages/DetailKegiatan';
 import KalenderKegiatan from './pages/KalenderKegiatan';
+import NotifikasiPage from './pages/NotifikasiPage';
+import { useNotifications } from './hooks/useNotifications';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -19,6 +21,15 @@ function ScrollToTop() {
 function AppContent() {
   const [authMode, setAuthMode] = useState<'masuk' | 'daftar' | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const {
+    notifications,
+    unreadCount,
+    source: notificationSource,
+    loading: notificationsLoading,
+    refresh: refreshNotifications,
+    markAsRead,
+    markAllAsRead,
+  } = useNotifications(user);
 
   useEffect(() => {
     fetch('/api/auth/me', { credentials: 'same-origin' })
@@ -40,13 +51,38 @@ function AppContent() {
   return (
     <div className="min-h-screen flex flex-col bg-[#f8f9ff]">
       <ScrollToTop />
-      <Navbar user={user} onOpenAuthModal={setAuthMode} onLogout={logout} />
+      <Navbar
+        user={user}
+        onOpenAuthModal={setAuthMode}
+        onLogout={logout}
+        notifications={notifications}
+        unreadCount={unreadCount}
+        notificationSource={notificationSource}
+        onMarkNotificationRead={markAsRead}
+        onMarkAllNotificationsRead={markAllAsRead}
+      />
       <main className="flex-1">
         <Routes>
           <Route path="/" element={<BerandaPublik />} />
           <Route path="/jelajahi" element={<JelajahiKegiatan />} />
           <Route path="/kegiatan/:id" element={<DetailKegiatan />} />
           <Route path="/kalender" element={<KalenderKegiatan />} />
+          <Route
+            path="/notifikasi"
+            element={
+              <NotifikasiPage
+                user={user}
+                notifications={notifications}
+                unreadCount={unreadCount}
+                source={notificationSource}
+                loading={notificationsLoading}
+                onRefresh={refreshNotifications}
+                onMarkAsRead={markAsRead}
+                onMarkAllAsRead={markAllAsRead}
+                onOpenAuthModal={setAuthMode}
+              />
+            }
+          />
         </Routes>
       </main>
       <Footer />
