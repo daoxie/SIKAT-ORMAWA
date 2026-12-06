@@ -4,6 +4,7 @@ import { login, logout, me, requireAuth, requireOrganizationRole, requireSuperAd
 import adminRouter from './admin.js';
 import studentsRouter from './students.js';
 import eventsRouter from './events.js';
+import notificationsRouter from './notifications.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -26,6 +27,7 @@ app.get('/api/health/db', async (_request, response) => {
 app.post('/api/auth/login', login);
 app.get('/api/auth/me', requireAuth, me);
 app.post('/api/auth/logout', logout);
+app.use('/api/notifications', requireAuth, notificationsRouter);
 app.use('/api/admin', requireAuth, requireSuperAdmin, adminRouter, studentsRouter);
 app.use('/api', eventsRouter);
 

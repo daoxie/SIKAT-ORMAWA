@@ -85,6 +85,18 @@ Admin Ormawa dan PIC harus mempunyai peran aktif pada organisasi di URL. Semua w
 
 Pengunjung tanpa login hanya melihat kegiatan dengan sasaran umum. Mahasiswa yang login melihat sasaran umum dan kegiatan yang cocok dengan program studi/angkatan pada data mahasiswa. Respons daftar memiliki `events`, `page`, `pageSize`, `total`, dan `totalPages`.
 
+### API notifikasi
+
+Semua endpoint memerlukan login dan hanya mengembalikan notifikasi milik akun yang sedang masuk.
+
+| Endpoint | Fungsi |
+| --- | --- |
+| `GET /api/notifications?page=1&pageSize=20` | Daftar notifikasi, jumlah total, dan `unreadCount`; filter `unreadOnly=true` opsional |
+| `PATCH /api/notifications/:notificationId/read` | Tandai satu notifikasi sebagai dibaca |
+| `POST /api/notifications/read-all` | Tandai semua notifikasi akun sebagai dibaca |
+
+Respons daftar memakai `notifications`, `page`, `pageSize`, `total`, `totalPages`, dan `unreadCount`. Frontend dapat memakai `unreadCount` untuk badge inbox.
+
 Pengajuan dan keputusan dicatat di `activity_logs`; notifikasi dibuat untuk PIC terkait dan Admin pengaju. Persetujuan mengisi `published_at`. Berkas disimpan di folder `UPLOAD_DIR` dan tidak masuk Git.
 
 Contoh: `POST /api/admin/organizations` dengan JSON `{"name":"UKM Contoh","type":"UKM"}`. Pemanggil harus sudah login lewat `POST /api/auth/login`; cookie sesi dikirim otomatis oleh browser pada origin yang sama. Belum ada halaman administrasi pada frontend.
