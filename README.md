@@ -75,6 +75,16 @@ Admin Ormawa dan PIC harus mempunyai peran aktif pada organisasi di URL. Semua w
 | `POST /api/organizations/:organizationId/events/:eventId/review` | Keputusan PIC dengan `decision` (`approved`, `revision`, `rejected`); `notes` wajib untuk revisi/penolakan |
 | `GET /api/organizations/:organizationId/events/:eventId` | Lihat rincian, sesi, sasaran, dan dokumen |
 
+### API kegiatan publik
+
+| Endpoint | Fungsi |
+| --- | --- |
+| `GET /api/events?page=1&pageSize=12` | Daftar kegiatan disetujui dan organisasi aktif; mendukung `categoryId` dan `q` |
+| `GET /api/event-categories` | Kategori yang mempunyai kegiatan publik |
+| `GET /api/events/:eventId` | Detail kegiatan beserta sesi dan sasaran |
+
+Pengunjung tanpa login hanya melihat kegiatan dengan sasaran umum. Mahasiswa yang login melihat sasaran umum dan kegiatan yang cocok dengan program studi/angkatan pada data mahasiswa. Respons daftar memiliki `events`, `page`, `pageSize`, `total`, dan `totalPages`.
+
 Pengajuan dan keputusan dicatat di `activity_logs`; notifikasi dibuat untuk PIC terkait dan Admin pengaju. Persetujuan mengisi `published_at`. Berkas disimpan di folder `UPLOAD_DIR` dan tidak masuk Git.
 
 Contoh: `POST /api/admin/organizations` dengan JSON `{"name":"UKM Contoh","type":"UKM"}`. Pemanggil harus sudah login lewat `POST /api/auth/login`; cookie sesi dikirim otomatis oleh browser pada origin yang sama. Belum ada halaman administrasi pada frontend.
@@ -82,7 +92,7 @@ Contoh: `POST /api/admin/organizations` dengan JSON `{"name":"UKM Contoh","type"
 ## Status implementasi
 
 - Backend menyediakan login email/password untuk akun yang sudah dibuat, sesi database, logout, profil akun, dan pembatasan akses organisasi pada `GET /api/organizations/:organizationId/events`. Ini **belum integrasi SSO UISI**.
-- Halaman kegiatan frontend masih memakai data contoh dari `src/data/events.ts`. Halaman administrasi dan integrasi UI pengajuan belum tersedia.
+- Halaman kegiatan frontend masih memakai data contoh dari `src/data/events.ts`; endpoint publik sudah tersedia untuk integrasi frontend. Halaman administrasi dan integrasi UI pengajuan belum tersedia.
 - Alur pengajuan dan persetujuan tersedia sebagai API, termasuk unggah dokumen PDF. Fitur tersebut telah diuji dengan database dan akun sintetis.
 - Super admin dapat membuat/menonaktifkan organisasi dan akun Admin Ormawa/PIC, menetapkan/mencabut peran, mengimpor data mahasiswa, serta mengaktifkan akun mahasiswa melalui API. Langkah berikutnya: API daftar publik dan pendaftaran peserta.
 - Fitur peserta eksternal, tiket berbayar, dan pembayaran dalam schema masih rancangan tambahan. Ruang lingkup MVP mengikuti PRD sampai ada keputusan tim.
