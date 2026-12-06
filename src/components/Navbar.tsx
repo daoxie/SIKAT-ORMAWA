@@ -4,14 +4,30 @@ import { Menu, X } from 'lucide-react';
 import avatarImg from '../assets/images/avatar.png';
 import logoSikatImg from '../assets/images/logo-sikat-ormawa.png';
 import type { AuthUser } from './AuthModal';
+import NotificationBell from './NotificationBell';
+import type { AppNotification } from '../data/notifications';
 
 interface NavbarProps {
   user: AuthUser | null;
   onOpenAuthModal?: (mode: 'masuk' | 'daftar') => void;
   onLogout: () => void;
+  notifications: AppNotification[];
+  unreadCount: number;
+  notificationSource: 'api' | 'preview';
+  onMarkNotificationRead: (id: number) => void;
+  onMarkAllNotificationsRead: () => void;
 }
 
-export default function Navbar({ user, onOpenAuthModal, onLogout }: NavbarProps) {
+export default function Navbar({
+  user,
+  onOpenAuthModal,
+  onLogout,
+  notifications,
+  unreadCount,
+  notificationSource,
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+}: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
@@ -69,8 +85,17 @@ export default function Navbar({ user, onOpenAuthModal, onLogout }: NavbarProps)
           </a>
         </nav>
 
-        {/* Auth Actions */}
-        <div className="hidden md:flex items-center gap-2 shrink-0">
+        {/* Auth Actions & Notification Bell */}
+        <div className="hidden md:flex items-center gap-2.5 shrink-0">
+          <NotificationBell
+            user={user}
+            notifications={notifications}
+            unreadCount={unreadCount}
+            source={notificationSource}
+            onMarkAsRead={onMarkNotificationRead}
+            onMarkAllAsRead={onMarkAllNotificationsRead}
+            onOpenAuthModal={onOpenAuthModal}
+          />
           {user ? (
             <>
               <span className="text-[14px] font-semibold text-[#002552] max-w-40 truncate" title={user.email}>{user.name}</span>
@@ -133,6 +158,18 @@ export default function Navbar({ user, onOpenAuthModal, onLogout }: NavbarProps)
               className="py-2 text-[15px] font-semibold text-[#43474f]"
             >
               Kalender Kegiatan
+            </NavLink>
+            <NavLink
+              to="/notifikasi"
+              onClick={() => setMobileOpen(false)}
+              className="py-2 text-[15px] font-semibold text-[#43474f] flex items-center justify-between"
+            >
+              <span>Notifikasi</span>
+              {unreadCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-[#005faf] text-white text-[11px] font-bold">
+                  {unreadCount} Baru
+                </span>
+              )}
             </NavLink>
           </div>
           <div className="flex gap-2 pt-2 border-t border-slate-100">
