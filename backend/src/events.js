@@ -8,9 +8,143 @@ import { requireAuth, requireOrganizationRole } from './auth.js';
 import { positiveId, text } from './validation.js';
 
 const router = Router();
-const uploadRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../uploads/events');
+const uploadRoot = path.resolve(process.env.UPLOAD_DIR ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '../uploads/events'));
 const pdfBody = raw({ type: ['application/pdf', 'application/octet-stream'], limit: '10mb' });
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function parseOptionalSession(request) {
+  const raw = request.headers.cookie?.split(';').map((part) => part.trim())
+    .find((part) => part.startsWith('sikat_session='));
+  const token = raw?.slice('sikat_session='.length);
+  return /^[0-9a-f]{64}$/.test(token ?? '') ? token : null;
+}
+
+async function publicStudent(request) {
+  const token = parseOptionalSession(request);
+  if (!token) return null;
+  const [rows] = await pool.execute(
+    `SELECT st.study_program_id AS studyProgramId, st.enrollment_year AS enrollmentYear
+     FROM auth_sessions s
+     JOIN users u ON u.id = s.user_id AND u.is_active = 1
+     JOIN user_roles ur ON ur.user_id = u.id AND ur.revoked_at IS NULL
+     JOIN roles r ON r.id = ur.role_id AND r.name = 'mahasiswa'
+     JOIN students st ON st.user_id = u.id
+     WHERE s.token_hash = UNHEX(SHA2(?, 256)) AND s.revoked_at IS NULL
+       AND s.expires_at > UTC_TIMESTAMP() LIMIT 1`,
+    [token],
+  );
+  return rows[0] ?? null;
+}
+
+function publicTargetSql(student) {
+  if (!student) return `EXISTS (
+    SELECT 1 FROM event_targets t
+    WHERE t.event_id = e.id AND t.target_type = 'all'
+  )`;
+  return `EXISTS (
+    SELECT 1 FROM event_targets t
+    WHERE t.event_id = e.id AND (
+      t.target_type = 'all' OR (
+        t.target_type = 'restricted' AND
+        (t.study_program_id IS NULL OR t.study_program_id = ?) AND
+        (t.enrollment_year IS NULL OR t.enrollment_year = ?)
+      )
+    )
+  )`;
+}
+
+function publicTargetParams(student) {
+  return student ? [student.studyProgramId, student.enrollmentYear] : [];
+}
+
+router.get('/events', async (request, response) => {
+  const page = Number(request.query.page ?? 1);
+  const pageSize = Number(request.query.pageSize ?? 12);
+  const categoryId = request.query.categoryId == null ? null : positiveId(request.query.categoryId);
+  const search = request.query.q == null ? '' : text(request.query.q, 100);
+  if (!Number.isInteger(page) || page < 1 || page > 100000 ||
+      !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 50 ||
+      (request.query.categoryId != null && !categoryId) ||
+      (request.query.q != null && !search)) {
+    return response.status(400).json({ error: 'Filter atau pagination tidak valid.' });
+  }
+
+  const student = await publicStudent(request);
+  const where = ["e.approval_status = 'approved'", 'o.is_active = 1', publicTargetSql(student)];
+  const params = [];
+  if (student) params.push(...publicTargetParams(student));
+  if (categoryId) {
+    where.push('e.category_id = ?');
+    params.push(categoryId);
+  }
+  if (search) {
+    where.push('(e.title LIKE ? OR e.description LIKE ? OR o.name LIKE ?)');
+    const term = `%${search}%`;
+    params.push(term, term, term);
+  }
+  const predicate = where.join(' AND ');
+  const [[{ total }]] = await pool.execute(
+    `SELECT COUNT(*) AS total FROM events e
+     JOIN organizations o ON o.id = e.organization_id
+     WHERE ${predicate}`,
+    params,
+  );
+  const [events] = await pool.execute(
+    `SELECT e.id, e.title, e.description, e.location,
+            e.start_at AS startAt, e.end_at AS endAt, e.quota,
+            e.registration_start AS registrationStart,
+            e.registration_end AS registrationEnd,
+            o.id AS organizationId, o.name AS organization,
+            c.id AS categoryId, c.name AS category,
+            (SELECT COUNT(*) FROM registrations r
+             WHERE r.event_id = e.id AND r.status = 'registered') AS registeredCount
+     FROM events e
+     JOIN organizations o ON o.id = e.organization_id
+     LEFT JOIN event_categories c ON c.id = e.category_id
+     WHERE ${predicate}
+     ORDER BY e.start_at ASC, e.id ASC LIMIT ? OFFSET ?`,
+    [...params, pageSize, (page - 1) * pageSize],
+  );
+  return response.json({ events, page, pageSize, total, totalPages: Math.ceil(total / pageSize) });
+});
+
+router.get('/event-categories', async (_request, response) => {
+  const [categories] = await pool.execute(
+    `SELECT DISTINCT c.id, c.name
+     FROM event_categories c
+     JOIN events e ON e.category_id = c.id AND e.approval_status = 'approved'
+     JOIN organizations o ON o.id = e.organization_id AND o.is_active = 1
+     ORDER BY c.name`,
+  );
+  return response.json({ categories });
+});
+
+router.get('/events/:eventId', async (request, response) => {
+  const eventId = positiveId(request.params.eventId);
+  if (!eventId) return response.status(400).json({ error: 'ID kegiatan tidak valid.' });
+  const student = await publicStudent(request);
+  const [events] = await pool.execute(
+    `SELECT e.id, e.title, e.description, e.location,
+            e.start_at AS startAt, e.end_at AS endAt, e.quota,
+            e.registration_start AS registrationStart,
+            e.registration_end AS registrationEnd,
+            e.requirements, o.id AS organizationId, o.name AS organization,
+            c.id AS categoryId, c.name AS category,
+            (SELECT COUNT(*) FROM registrations r
+             WHERE r.event_id = e.id AND r.status = 'registered') AS registeredCount
+     FROM events e
+     JOIN organizations o ON o.id = e.organization_id AND o.is_active = 1
+     LEFT JOIN event_categories c ON c.id = e.category_id
+     WHERE e.id = ? AND e.approval_status = 'approved' AND ${publicTargetSql(student)}`,
+    [eventId, ...publicTargetParams(student)],
+  );
+  if (!events.length) return response.status(404).json({ error: 'Kegiatan tidak ditemukan.' });
+  const [[sessions], [targets]] = await Promise.all([
+    pool.execute('SELECT id, session_name AS name, start_at AS startAt, end_at AS endAt FROM event_sessions WHERE event_id = ? ORDER BY start_at', [eventId]),
+    pool.execute('SELECT target_type AS type, study_program_id AS studyProgramId, enrollment_year AS enrollmentYear FROM event_targets WHERE event_id = ?', [eventId]),
+  ]);
+  return response.json({ event: events[0], sessions, targets });
+});
 
 function scopedRole(role) {
   return (request, response, next) => {
@@ -270,9 +404,8 @@ router.post('/organizations/:organizationId/events/:eventId/documents', requireA
         [eventId, type],
       );
       const version = latest + 1;
-      const directory = path.join(uploadRoot, String(eventId));
-      await mkdir(directory, { recursive: true });
-      filePath = path.join(directory, `${randomUUID()}.pdf`);
+      await mkdir(uploadRoot, { recursive: true });
+      filePath = path.join(uploadRoot, `${eventId}-${randomUUID()}.pdf`);
       await writeFile(filePath, request.body, { flag: 'wx' });
       const [created] = await connection.execute(
         `INSERT INTO event_documents (event_id, uploaded_by, document_type, file_name, file_path, version)
