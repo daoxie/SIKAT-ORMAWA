@@ -8,7 +8,7 @@ import { requireAuth, requireOrganizationRole } from './auth.js';
 import { positiveId, text } from './validation.js';
 
 const router = Router();
-const uploadRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../uploads/events');
+const uploadRoot = path.resolve(process.env.UPLOAD_DIR ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '../uploads/events'));
 const pdfBody = raw({ type: ['application/pdf', 'application/octet-stream'], limit: '10mb' });
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
 
@@ -270,9 +270,8 @@ router.post('/organizations/:organizationId/events/:eventId/documents', requireA
         [eventId, type],
       );
       const version = latest + 1;
-      const directory = path.join(uploadRoot, String(eventId));
-      await mkdir(directory, { recursive: true });
-      filePath = path.join(directory, `${randomUUID()}.pdf`);
+      await mkdir(uploadRoot, { recursive: true });
+      filePath = path.join(uploadRoot, `${eventId}-${randomUUID()}.pdf`);
       await writeFile(filePath, request.body, { flag: 'wx' });
       const [created] = await connection.execute(
         `INSERT INTO event_documents (event_id, uploaded_by, document_type, file_name, file_path, version)
