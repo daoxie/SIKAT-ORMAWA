@@ -5,6 +5,8 @@ import {
   CalendarClock,
   Check,
   CheckCheck,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
   Home,
   Info,
@@ -25,10 +27,16 @@ import {
 interface NotifikasiPageProps {
   user: AuthUser | null;
   notifications: AppNotification[];
+  page: number;
+  total: number;
+  allTotal: number;
+  totalPages: number;
   unreadCount: number;
   source: 'api' | 'preview';
   loading: boolean;
-  onRefresh: () => void;
+  error: string;
+  onRefresh: (unreadOnly?: boolean) => void;
+  onPageChange: (targetPage: number, unreadOnly?: boolean) => void;
   onMarkAsRead: (id: number) => void;
   onMarkAllAsRead: () => void;
   onOpenAuthModal: (mode: 'masuk' | 'daftar') => void;
@@ -37,10 +45,16 @@ interface NotifikasiPageProps {
 export default function NotifikasiPage({
   user,
   notifications,
+  page,
+  total,
+  allTotal,
+  totalPages,
   unreadCount,
   source,
   loading,
+  error,
   onRefresh,
+  onPageChange,
   onMarkAsRead,
   onMarkAllAsRead,
   onOpenAuthModal,
@@ -50,13 +64,13 @@ export default function NotifikasiPage({
 
   const counts = useMemo(() => {
     return {
-      semua: notifications.length,
-      belum: notifications.filter((n) => !n.readAt).length,
+      semua: source === 'api' ? allTotal : notifications.length,
+      belum: unreadCount,
       pengajuan: notifications.filter((n) => categorizeNotification(n) === 'pengajuan').length,
       jadwal: notifications.filter((n) => categorizeNotification(n) === 'jadwal').length,
       sistem: notifications.filter((n) => categorizeNotification(n) === 'sistem').length,
     };
-  }, [notifications]);
+  }, [notifications, source, allTotal, unreadCount]);
 
   const filtered = useMemo(() => {
     return notifications.filter((item) => {
@@ -167,7 +181,7 @@ export default function NotifikasiPage({
 
             <button
               type="button"
-              onClick={onRefresh}
+              onClick={() => onRefresh(activeTab === 'belum')}
               disabled={loading}
               className="bg-white hover:bg-[#eff4ff] border border-[#c4c6d1]/70 rounded-xl px-4 py-2.5 inline-flex items-center gap-2 text-[13.5px] font-semibold text-[#002552] shadow-2xs cursor-pointer disabled:opacity-60"
             >
@@ -190,6 +204,15 @@ export default function NotifikasiPage({
 
       {/* Main Workspace */}
       <section className="max-w-[1280px] mx-auto px-6 space-y-5">
+        {error && (
+          <div
+            role="alert"
+            className="bg-red-50 border border-red-200 rounded-2xl p-4 text-[13px] text-red-700 font-medium"
+          >
+            {error}
+          </div>
+        )}
+
         {!user && (
           <div className="bg-[#eff4ff] border border-[#d7e3ff] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
@@ -230,7 +253,12 @@ export default function NotifikasiPage({
                 <button
                   key={t.key}
                   type="button"
-                  onClick={() => setActiveTab(t.key)}
+                  onClick={() => {
+                    setActiveTab(t.key);
+                    if (source === 'api') {
+                      onPageChange(1, t.key === 'belum');
+                    }
+                  }}
                   className={`px-3.5 py-1.5 rounded-lg text-[13px] font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
                     active ? 'bg-[#163b70] text-white shadow-2xs' : 'text-[#43474f] hover:bg-white/70'
                   }`}
@@ -331,6 +359,36 @@ export default function NotifikasiPage({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {totalPages > 1 && (
+          <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3 text-[13px] text-[#43474f]">
+            <div>
+              Halaman <strong className="text-[#002552]">{page}</strong> dari{' '}
+              <strong className="text-[#002552]">{totalPages}</strong> (Total{' '}
+              <strong className="text-[#002552]">{total}</strong> notifikasi)
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1 || loading}
+                onClick={() => onPageChange(page - 1, activeTab === 'belum')}
+                className="px-3.5 py-1.5 rounded-lg bg-white border border-[#c4c6d1]/70 text-[#002552] font-semibold disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                <span>Sebelumnya</span>
+              </button>
+              <button
+                type="button"
+                disabled={page >= totalPages || loading}
+                onClick={() => onPageChange(page + 1, activeTab === 'belum')}
+                className="px-3.5 py-1.5 rounded-lg bg-white border border-[#c4c6d1]/70 text-[#002552] font-semibold disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>Berikutnya</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
       </section>

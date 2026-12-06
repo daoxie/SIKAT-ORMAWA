@@ -185,10 +185,14 @@ export default function NotificationBell({
               <div className="py-10 px-4 text-center space-y-2">
                 <Info className="w-7 h-7 text-[#747780] mx-auto" />
                 <div className="font-heading font-bold text-[14px] text-[#002552]">
-                  Tidak ada notifikasi belum dibaca
+                  {tab === 'belum'
+                    ? 'Tidak ada notifikasi belum dibaca'
+                    : 'Belum ada notifikasi'}
                 </div>
                 <p className="text-[12px] text-[#747780]">
-                  Semua pembaruan kegiatan dan pengajuan sudah Anda baca.
+                  {tab === 'belum'
+                    ? 'Semua pembaruan kegiatan dan pengajuan sudah Anda baca.'
+                    : 'Notifikasi akan muncul otomatis saat ada pengajuan atau keputusan kegiatan.'}
                 </p>
               </div>
             ) : (

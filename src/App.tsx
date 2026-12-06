@@ -23,10 +23,16 @@ function AppContent() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const {
     notifications,
+    page: notificationPage,
+    total: notificationTotal,
+    allTotal: notificationAllTotal,
+    totalPages: notificationTotalPages,
     unreadCount,
     source: notificationSource,
     loading: notificationsLoading,
+    error: notificationsError,
     refresh: refreshNotifications,
+    loadPage: loadNotificationsPage,
     markAsRead,
     markAllAsRead,
   } = useNotifications(user);
@@ -73,10 +79,16 @@ function AppContent() {
               <NotifikasiPage
                 user={user}
                 notifications={notifications}
+                page={notificationPage}
+                total={notificationTotal}
+                allTotal={notificationAllTotal}
+                totalPages={notificationTotalPages}
                 unreadCount={unreadCount}
                 source={notificationSource}
                 loading={notificationsLoading}
+                error={notificationsError}
                 onRefresh={refreshNotifications}
+                onPageChange={loadNotificationsPage}
                 onMarkAsRead={markAsRead}
                 onMarkAllAsRead={markAllAsRead}
                 onOpenAuthModal={setAuthMode}
