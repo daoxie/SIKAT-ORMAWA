@@ -1,7 +1,8 @@
 import express from 'express';
 import pool from './db.js';
-import { login, logout, me, requireAuth, requireOrganizationRole } from './auth.js';
+import { login, logout, me, requireAuth, requireOrganizationRole, requireSuperAdmin } from './auth.js';
 import adminRouter from './admin.js';
+import studentsRouter from './students.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -24,7 +25,7 @@ app.get('/api/health/db', async (_request, response) => {
 app.post('/api/auth/login', login);
 app.get('/api/auth/me', requireAuth, me);
 app.post('/api/auth/logout', logout);
-app.use('/api/admin', adminRouter);
+app.use('/api/admin', requireAuth, requireSuperAdmin, adminRouter, studentsRouter);
 
 app.get('/api/organizations/:organizationId/events',
   requireAuth,

@@ -51,12 +51,18 @@ Semua endpoint berikut memakai sesi login super admin. Perubahan peran dan statu
 | `PATCH /api/admin/users/:userId/status` | `isActive` (boolean), `reason`; penonaktifan mengakhiri sesi pengguna |
 | `POST /api/admin/users/:userId/roles` | `role`, `organizationId`, `reason` |
 | `POST /api/admin/role-assignments/:assignmentId/revoke` | `reason` |
+| `GET /api/admin/study-programs` | Daftar program studi |
+| `POST /api/admin/study-programs` | `name` |
+| `GET /api/admin/students?page=1` | Data mahasiswa, 100 per halaman |
+| `POST /api/admin/students` | `email` (`@student.uisi.ac.id`), `studyProgramId`, `enrollmentYear` |
+| `POST /api/admin/students/import` | `students`: array berisi 1–500 data mahasiswa; seluruh batch dibatalkan jika ada data tidak valid atau email ganda |
+| `POST /api/admin/students/:studentId/account` | `reason`; untuk akun baru juga perlu `name` dan `password`. Jika email sudah punya akun aktif, akun tersebut dihubungkan ke data mahasiswa. |
 
 Contoh: `POST /api/admin/organizations` dengan JSON `{"name":"UKM Contoh","type":"UKM"}`. Pemanggil harus sudah login lewat `POST /api/auth/login`; cookie sesi dikirim otomatis oleh browser pada origin yang sama. Belum ada halaman administrasi pada frontend.
 
 ## Status implementasi
 
 - Backend menyediakan login email/password untuk akun yang sudah dibuat, sesi database, logout, profil akun, dan pembatasan akses organisasi pada `GET /api/organizations/:organizationId/events`. Ini **belum integrasi SSO UISI**.
-- Halaman kegiatan frontend masih memakai data contoh dari `src/data/events.ts`. Pembuatan akun mahasiswa/admin melalui UI dan alur pengajuan kegiatan belum tersedia.
-- Super admin dapat membuat/menonaktifkan organisasi, membuat/menonaktifkan akun Admin Ormawa atau PIC, serta menetapkan/mencabut peran melalui API. Langkah berikutnya: pengelolaan mahasiswa dan alur pengajuan/persetujuan kegiatan.
+- Halaman kegiatan frontend masih memakai data contoh dari `src/data/events.ts`. Halaman administrasi dan alur pengajuan kegiatan belum tersedia.
+- Super admin dapat membuat/menonaktifkan organisasi dan akun Admin Ormawa/PIC, menetapkan/mencabut peran, mengimpor data mahasiswa, serta mengaktifkan akun mahasiswa melalui API. Langkah berikutnya: pengajuan dan persetujuan kegiatan.
 - Fitur peserta eksternal, tiket berbayar, dan pembayaran dalam schema masih rancangan tambahan. Ruang lingkup MVP mengikuti PRD sampai ada keputusan tim.

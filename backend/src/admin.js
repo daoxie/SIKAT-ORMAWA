@@ -1,28 +1,12 @@
 import { Router } from 'express';
 import pool from './db.js';
-import { requireAuth, requireSuperAdmin } from './auth.js';
 import { hashPassword } from './password.js';
+import { campusEmail, positiveId, text } from './validation.js';
 
 const router = Router();
-router.use(requireAuth, requireSuperAdmin);
 
 const MANAGED_ROLES = new Set(['admin_ormawa', 'pic_ormawa']);
 const ORGANIZATION_TYPES = new Set(['BEM', 'SEMA', 'HIMPUNAN', 'UKM']);
-
-function text(value, maxLength) {
-  const clean = typeof value === 'string' ? value.trim() : '';
-  return clean && clean.length <= maxLength ? clean : null;
-}
-
-function positiveId(value) {
-  const id = Number(value);
-  return Number.isSafeInteger(id) && id > 0 ? id : null;
-}
-
-function campusEmail(value) {
-  const email = text(value, 255)?.toLowerCase();
-  return email && /^[^\s@]+@(?:student\.)?uisi\.ac\.id$/.test(email) ? email : null;
-}
 
 async function activeOrganization(connection, organizationId) {
   const [rows] = await connection.execute(
