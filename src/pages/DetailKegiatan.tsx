@@ -23,7 +23,6 @@ import {
   Home,
   FileCheck2,
   AlertCircle,
-  ArrowRight,
   Sparkles,
 } from 'lucide-react';
 import { EVENTS } from '../data/events';
@@ -35,7 +34,6 @@ export default function DetailKegiatan() {
   const relatedEvents = EVENTS.filter((e) => e.id !== event.id).slice(0, 3);
 
   const [activeTab, setActiveTab] = useState('tentang');
-  const [registered, setRegistered] = useState(false);
   const [saved, setSaved] = useState(false);
 
   const scrollToSection = (sectionId: string, tabKey: string) => {
@@ -660,29 +658,12 @@ export default function DetailKegiatan() {
               </div>
 
               {/* Register CTA */}
-              {registered ? (
-                <div className="p-4 rounded-xl bg-[#62dd9e]/20 border border-[#10b981]/30 text-center space-y-1">
-                  <CheckCircle2 className="w-6 h-6 text-[#047857] mx-auto" />
-                  <div className="font-heading font-bold text-[14px] text-[#002552]">
-                    Pendaftaran Berhasil Tercatat!
-                  </div>
-                  <div className="text-[12px] text-[#43474f]">
-                    Tiket QR &amp; detail konfirmasi telah dikirim ke email SSO Anda.
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setRegistered(true)}
-                  className="w-full py-3.5 rounded-xl bg-[#163b70] hover:bg-[#002552] text-white font-semibold text-[15px] shadow-md transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <span>Daftar Sekarang</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              )}
+              <div className="w-full py-3.5 rounded-xl bg-[#eff4ff] text-[#163b70] text-center font-semibold text-[14px]">
+                Pendaftaran kegiatan belum tersedia
+              </div>
 
               <div className="text-center text-[11px] text-[#747780]">
-                Masuk dengan akun SSO UISI untuk verifikasi otomatis
+                Data kegiatan ini masih contoh tampilan
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">

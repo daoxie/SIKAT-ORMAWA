@@ -3,13 +3,15 @@ import { Link, NavLink } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 import avatarImg from '../assets/images/avatar.png';
 import logoSikatImg from '../assets/images/logo-sikat-ormawa.png';
+import type { AuthUser } from './AuthModal';
 
 interface NavbarProps {
-  showAvatar?: boolean;
+  user: AuthUser | null;
   onOpenAuthModal?: (mode: 'masuk' | 'daftar') => void;
+  onLogout: () => void;
 }
 
-export default function Navbar({ showAvatar = false, onOpenAuthModal }: NavbarProps) {
+export default function Navbar({ user, onOpenAuthModal, onLogout }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
@@ -69,6 +71,14 @@ export default function Navbar({ showAvatar = false, onOpenAuthModal }: NavbarPr
 
         {/* Auth Actions */}
         <div className="hidden md:flex items-center gap-2 shrink-0">
+          {user ? (
+            <>
+              <span className="text-[14px] font-semibold text-[#002552] max-w-40 truncate" title={user.email}>{user.name}</span>
+              <img src={avatarImg} alt="Profil pengguna" className="w-9 h-9 rounded-full object-cover border border-[#c4c6d1]" />
+              <button type="button" onClick={onLogout} className="px-[17px] py-[9px] rounded-[8px] border border-[#c4c6d1] bg-white text-[#163b70] text-[14px] font-semibold cursor-pointer">Keluar</button>
+            </>
+          ) : (
+          <>
           <button
             type="button"
             onClick={() => onOpenAuthModal?.('masuk')}
@@ -81,14 +91,9 @@ export default function Navbar({ showAvatar = false, onOpenAuthModal }: NavbarPr
             onClick={() => onOpenAuthModal?.('daftar')}
             className="px-[22px] py-[9px] rounded-[8px] bg-[#163b70] hover:bg-[#002552] text-white text-[14px] font-semibold shadow-xs transition-colors cursor-pointer"
           >
-            Daftar
+            Dapatkan Akun
           </button>
-          {showAvatar && (
-            <img
-              src={avatarImg}
-              alt="Profil Mahasiswa"
-              className="w-9 h-9 rounded-full object-cover border border-[#c4c6d1] ml-1"
-            />
+          </>
           )}
         </div>
 
@@ -131,6 +136,13 @@ export default function Navbar({ showAvatar = false, onOpenAuthModal }: NavbarPr
             </NavLink>
           </div>
           <div className="flex gap-2 pt-2 border-t border-slate-100">
+            {user ? (
+              <>
+                <span className="flex-1 py-2.5 text-[14px] font-semibold text-[#002552] truncate">{user.name}</span>
+                <button type="button" onClick={() => { setMobileOpen(false); onLogout(); }} className="py-2.5 px-4 rounded-[8px] border border-[#c4c6d1] text-[#163b70] text-[14px] font-semibold">Keluar</button>
+              </>
+            ) : (
+            <>
             <button
               type="button"
               onClick={() => {
@@ -149,8 +161,10 @@ export default function Navbar({ showAvatar = false, onOpenAuthModal }: NavbarPr
               }}
               className="flex-1 py-2.5 rounded-[8px] bg-[#163b70] text-white text-[14px] font-semibold"
             >
-              Daftar
+              Dapatkan Akun
             </button>
+            </>
+            )}
           </div>
         </div>
       )}

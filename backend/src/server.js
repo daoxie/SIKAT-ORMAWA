@@ -1,5 +1,6 @@
 import express from 'express';
 import pool from './db.js';
+import { login, logout, me, requireAuth, requireOrganizationRole } from './auth.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -17,6 +18,31 @@ app.get('/api/health/db', async (_request, response) => {
     console.error('Database health check failed:', error);
     response.status(503).json({ status: 'error', database: 'unavailable' });
   }
+});
+
+app.post('/api/auth/login', login);
+app.get('/api/auth/me', requireAuth, me);
+app.post('/api/auth/logout', logout);
+
+app.get('/api/organizations/:organizationId/events',
+  requireAuth,
+  requireOrganizationRole('admin_ormawa', 'pic_ormawa'),
+  async (request, response) => {
+    const [events] = await pool.execute(
+      `SELECT id, title, approval_status AS approvalStatus, start_at AS startAt, end_at AS endAt
+       FROM events WHERE organization_id = ? ORDER BY start_at DESC LIMIT 100`,
+      [Number(request.params.organizationId)],
+    );
+    response.json({ events });
+  },
+);
+
+app.use((error, _request, response, _next) => {
+  if (error.status === 400 && error.type === 'entity.parse.failed') {
+    return response.status(400).json({ error: 'Format JSON tidak valid.' });
+  }
+  console.error('API request failed:', error);
+  return response.status(500).json({ error: 'Terjadi kesalahan pada server.' });
 });
 
 const port = Number(process.env.PORT ?? 3001);

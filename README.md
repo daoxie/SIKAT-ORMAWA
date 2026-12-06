@@ -14,7 +14,7 @@ npm.cmd run dev
 Persyaratan: Node.js 22+, MySQL 8.0.16+, dan database lokal yang masih kosong untuk pemasangan schema awal.
 
 1. Tinjau [schema awal](backend/db/schema.sql). Schema ini disalin dari rancangan v0.4 dan **hanya boleh dijalankan pada database kosong**. File tersebut membuat database `sikat_ormawa` dan tabelnya; belum berupa migration untuk memperbarui database yang sudah ada.
-2. Jalankan file SQL melalui klien MySQL. Contoh di prompt MySQL: `SOURCE D:/SIKAT-ORMAWA/backend/db/schema.sql;`.
+2. Jalankan file SQL melalui klien MySQL. Contoh di prompt MySQL: `SOURCE D:/SIKAT-ORMAWA/backend/db/schema.sql;`. Lalu jalankan `SOURCE D:/SIKAT-ORMAWA/backend/db/migrations/001_auth_sessions.sql;` untuk tabel sesi login.
 3. Salin `backend/.env.example` ke `backend/.env`, lalu isi kredensial MySQL lokal. Jangan commit file `.env`.
 4. Jalankan:
 
@@ -25,9 +25,21 @@ npm.cmd --prefix backend run dev
 
 Cek `http://localhost:3001/api/health` untuk status server dan `http://localhost:3001/api/health/db` untuk koneksi database. Vite meneruskan request `/api` ke backend lokal.
 
+### Menyalakan MySQL dengan Laragon di Windows
+
+1. Buka Laragon dan klik **Start All** atau **Start MySQL**.
+2. Buka terminal Laragon, jalankan `mysql -u root -p`, lalu masukkan kata sandi root lokal. Pada instalasi tanpa kata sandi, tekan Enter.
+3. Jalankan kedua perintah `SOURCE` di atas dari prompt MySQL. Jangan mengulang `schema.sql` pada database yang sudah berisi tabel.
+4. Buat akun database untuk aplikasi sesuai kebijakan lokal Anda, lalu isi `DB_USER` dan `DB_PASSWORD` pada `backend/.env`. Untuk uji lokal, Anda juga bisa memakai kredensial MySQL lokal yang sudah ada.
+5. Jalankan backend dan pastikan `/api/health/db` mengembalikan `{"status":"ok","database":"connected"}`.
+
+### Akun super admin awal
+
+Setelah schema dan migration terpasang, isi `BOOTSTRAP_NAME`, `BOOTSTRAP_EMAIL` (alamat UISI), dan `BOOTSTRAP_PASSWORD` (minimal 12 karakter) pada `backend/.env`. Jalankan `npm.cmd --prefix backend run bootstrap:admin` **sekali saja**, lalu hapus tiga variabel bootstrap tersebut dari `.env`. Password di-hash sebelum disimpan. Login melalui modal frontend atau `POST /api/auth/login` dengan email dan password tersebut.
+
 ## Status implementasi
 
-- Backend saat ini hanya menyediakan pemeriksaan kesehatan server dan database. Belum ada autentikasi, otorisasi per organisasi, atau API kegiatan.
-- Halaman frontend masih memakai data contoh dari `src/data/events.ts`; modal login/daftar masih simulasi.
-- Langkah berikutnya: autentikasi email kampus dengan data uji sintetis, penetapan peran oleh super admin, dan pembatasan akses di server berdasarkan organisasi. Setelah itu, implementasikan pengajuan dan persetujuan kegiatan.
+- Backend menyediakan login email/password untuk akun yang sudah dibuat, sesi database, logout, profil akun, dan pembatasan akses organisasi pada `GET /api/organizations/:organizationId/events`. Ini **belum integrasi SSO UISI**.
+- Halaman kegiatan frontend masih memakai data contoh dari `src/data/events.ts`. Pembuatan akun mahasiswa/admin melalui UI dan alur pengajuan kegiatan belum tersedia.
+- Langkah berikutnya: pengelolaan akun dan peran oleh super admin, lalu pengajuan dan persetujuan kegiatan.
 - Fitur peserta eksternal, tiket berbayar, dan pembayaran dalam schema masih rancangan tambahan. Ruang lingkup MVP mengikuti PRD sampai ada keputusan tim.

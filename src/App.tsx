@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
-import AuthModal from './components/AuthModal';
+import AuthModal, { type AuthUser } from './components/AuthModal';
 import BerandaPublik from './pages/BerandaPublik';
 import JelajahiKegiatan from './pages/JelajahiKegiatan';
 import DetailKegiatan from './pages/DetailKegiatan';
@@ -18,13 +18,29 @@ function ScrollToTop() {
 
 function AppContent() {
   const [authMode, setAuthMode] = useState<'masuk' | 'daftar' | null>(null);
-  const { pathname } = useLocation();
-  const showAvatar = pathname !== '/';
+  const [user, setUser] = useState<AuthUser | null>(null);
+
+  useEffect(() => {
+    fetch('/api/auth/me', { credentials: 'same-origin' })
+      .then((response) => response.ok ? response.json() : null)
+      .then((result) => setUser(result?.user ?? null))
+      .catch(() => setUser(null));
+  }, []);
+
+  const logout = async () => {
+    try {
+      const response = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      if (!response.ok) throw new Error('Logout failed');
+      setUser(null);
+    } catch {
+      window.alert('Gagal keluar. Coba lagi setelah koneksi ke server pulih.');
+    }
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f8f9ff]">
       <ScrollToTop />
-      <Navbar showAvatar={showAvatar} onOpenAuthModal={setAuthMode} />
+      <Navbar user={user} onOpenAuthModal={setAuthMode} onLogout={logout} />
       <main className="flex-1">
         <Routes>
           <Route path="/" element={<BerandaPublik />} />
@@ -38,6 +54,7 @@ function AppContent() {
         mode={authMode}
         onClose={() => setAuthMode(null)}
         onSwitchMode={(m) => setAuthMode(m)}
+        onLogin={setUser}
       />
     </div>
   );
