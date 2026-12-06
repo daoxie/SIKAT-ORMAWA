@@ -107,3 +107,10 @@ export function requireOrganizationRole(...allowedRoles) {
     return next();
   };
 }
+
+export function requireSuperAdmin(request, response, next) {
+  if (!request.auth.roles.some(({ role }) => role === 'super_admin')) {
+    return response.status(403).json({ error: 'Hanya super admin yang dapat mengakses fitur ini.' });
+  }
+  return next();
+}

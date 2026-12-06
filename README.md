@@ -37,9 +37,26 @@ Cek `http://localhost:3001/api/health` untuk status server dan `http://localhost
 
 Setelah schema dan migration terpasang, isi `BOOTSTRAP_NAME`, `BOOTSTRAP_EMAIL` (alamat UISI), dan `BOOTSTRAP_PASSWORD` (minimal 12 karakter) pada `backend/.env`. Jalankan `npm.cmd --prefix backend run bootstrap:admin` **sekali saja**, lalu hapus tiga variabel bootstrap tersebut dari `.env`. Password di-hash sebelum disimpan. Login melalui modal frontend atau `POST /api/auth/login` dengan email dan password tersebut.
 
+### API super admin
+
+Semua endpoint berikut memakai sesi login super admin. Perubahan peran dan status meminta `reason` dan dicatat di `activity_logs`.
+
+| Endpoint | Isi utama |
+| --- | --- |
+| `GET /api/admin/organizations` | Daftar organisasi |
+| `POST /api/admin/organizations` | `name`, `type` (`BEM`, `SEMA`, `HIMPUNAN`, `UKM`), `abbreviation` dan `description` opsional |
+| `PATCH /api/admin/organizations/:organizationId/status` | `isActive` (boolean), `reason` |
+| `GET /api/admin/users` | Daftar akun beserta penetapan peran aktif (maksimal 500 baris) |
+| `POST /api/admin/users` | `name`, `email`, `password`, `role` (`admin_ormawa` atau `pic_ormawa`), `organizationId`, `reason` |
+| `PATCH /api/admin/users/:userId/status` | `isActive` (boolean), `reason`; penonaktifan mengakhiri sesi pengguna |
+| `POST /api/admin/users/:userId/roles` | `role`, `organizationId`, `reason` |
+| `POST /api/admin/role-assignments/:assignmentId/revoke` | `reason` |
+
+Contoh: `POST /api/admin/organizations` dengan JSON `{"name":"UKM Contoh","type":"UKM"}`. Pemanggil harus sudah login lewat `POST /api/auth/login`; cookie sesi dikirim otomatis oleh browser pada origin yang sama. Belum ada halaman administrasi pada frontend.
+
 ## Status implementasi
 
 - Backend menyediakan login email/password untuk akun yang sudah dibuat, sesi database, logout, profil akun, dan pembatasan akses organisasi pada `GET /api/organizations/:organizationId/events`. Ini **belum integrasi SSO UISI**.
 - Halaman kegiatan frontend masih memakai data contoh dari `src/data/events.ts`. Pembuatan akun mahasiswa/admin melalui UI dan alur pengajuan kegiatan belum tersedia.
-- Langkah berikutnya: pengelolaan akun dan peran oleh super admin, lalu pengajuan dan persetujuan kegiatan.
+- Super admin dapat membuat/menonaktifkan organisasi, membuat/menonaktifkan akun Admin Ormawa atau PIC, serta menetapkan/mencabut peran melalui API. Langkah berikutnya: pengelolaan mahasiswa dan alur pengajuan/persetujuan kegiatan.
 - Fitur peserta eksternal, tiket berbayar, dan pembayaran dalam schema masih rancangan tambahan. Ruang lingkup MVP mengikuti PRD sampai ada keputusan tim.
