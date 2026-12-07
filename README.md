@@ -85,6 +85,15 @@ Admin Ormawa dan PIC harus mempunyai peran aktif pada organisasi di URL. Semua w
 
 Pengunjung tanpa login hanya melihat kegiatan dengan sasaran umum. Mahasiswa yang login melihat sasaran umum dan kegiatan yang cocok dengan program studi/angkatan pada data mahasiswa. Respons daftar memiliki `events`, `page`, `pageSize`, `total`, dan `totalPages`.
 
+### API kalender
+
+| Endpoint | Fungsi |
+| --- | --- |
+| `GET /api/calendar?from=2026-12-01&to=2026-12-31` | Kalender publik: kegiatan disetujui dan sasaran sesuai pengunjung; mahasiswa login mendapat sasaran program studi/angkatan yang cocok |
+| `GET /api/organizations/:organizationId/calendar?from=2026-12-01&to=2026-12-31` | Kalender internal organisasi untuk Admin Ormawa/PIC; memuat semua status |
+
+Tanggal `from` dan `to` wajib berformat `YYYY-MM-DD`; rentang maksimal 367 hari. Setiap kegiatan menyertakan sesi yang waktunya beririsan dengan rentang kalender. Saat membuat atau mengubah draft, API menolak jadwal sesi yang bertabrakan dengan sesi kegiatan lain pada organisasi yang sama atau lokasi yang sama, dengan HTTP 409 dan rincian benturan.
+
 ### API notifikasi
 
 Semua endpoint memerlukan login dan hanya mengembalikan notifikasi milik akun yang sedang masuk.

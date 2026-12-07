@@ -249,6 +249,25 @@ async function validReferences(connection, data) {
   return true;
 }
 
+async function findScheduleConflict(connection, organizationId, data, ignoredEventId = 0) {
+  for (const session of data.sessions) {
+    const [conflicts] = await connection.execute(
+      `SELECT DISTINCT e.id, e.title, e.organization_id AS organizationId,
+              e.location, e.approval_status AS status,
+              s.session_name AS sessionName, s.start_at AS startAt, s.end_at AS endAt
+       FROM event_sessions s
+       JOIN events e ON e.id = s.event_id
+       WHERE e.approval_status <> 'rejected' AND e.id <> ?
+         AND s.start_at < ? AND s.end_at > ?
+         AND (e.organization_id = ? OR LOWER(TRIM(e.location)) = LOWER(TRIM(?)))
+       ORDER BY s.start_at LIMIT 5`,
+      [ignoredEventId, session.endAt, session.startAt, organizationId, data.location],
+    );
+    if (conflicts.length) return conflicts;
+  }
+  return [];
+}
+
 async function eventForUpdate(connection, organizationId, eventId) {
   const [rows] = await connection.execute(
     'SELECT id, created_by AS createdBy, approval_status AS status FROM events WHERE id = ? AND organization_id = ? FOR UPDATE',
@@ -272,9 +291,15 @@ router.post('/organizations/:organizationId/events', requireAuth, scopedRole('ad
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
+    await connection.execute('SELECT id FROM organizations WHERE id = ? AND is_active = 1 FOR UPDATE', [organizationId]);
     if (!(await validReferences(connection, data))) {
       await connection.rollback();
       return response.status(400).json({ error: 'Kategori atau program studi sasaran tidak ditemukan.' });
+    }
+    const conflicts = await findScheduleConflict(connection, organizationId, data);
+    if (conflicts.length) {
+      await connection.rollback();
+      return response.status(409).json({ error: 'Jadwal berbenturan dengan kegiatan lain.', conflicts });
     }
     const [created] = await connection.execute(
       `INSERT INTO events (organization_id, created_by, category_id, title, description, location,
@@ -314,6 +339,11 @@ router.put('/organizations/:organizationId/events/:eventId', requireAuth, scoped
     if (!(await validReferences(connection, data))) {
       await connection.rollback();
       return response.status(400).json({ error: 'Kategori atau program studi sasaran tidak ditemukan.' });
+    }
+    const conflicts = await findScheduleConflict(connection, organizationId, data, eventId);
+    if (conflicts.length) {
+      await connection.rollback();
+      return response.status(409).json({ error: 'Jadwal berbenturan dengan kegiatan lain.', conflicts });
     }
     await connection.execute(
       `UPDATE events SET category_id = ?, title = ?, description = ?, location = ?,
