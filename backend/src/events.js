@@ -110,11 +110,7 @@ router.get('/events', async (request, response) => {
 
 router.get('/event-categories', async (_request, response) => {
   const [categories] = await pool.execute(
-    `SELECT DISTINCT c.id, c.name
-     FROM event_categories c
-     JOIN events e ON e.category_id = c.id AND e.approval_status = 'approved'
-     JOIN organizations o ON o.id = e.organization_id AND o.is_active = 1
-     ORDER BY c.name`,
+    'SELECT id, name FROM event_categories ORDER BY name, id',
   );
   return response.json({ categories });
 });
@@ -128,7 +124,9 @@ router.get('/events/:eventId', async (request, response) => {
             e.start_at AS startAt, e.end_at AS endAt, e.quota,
             e.registration_start AS registrationStart,
             e.registration_end AS registrationEnd,
-            e.requirements, o.id AS organizationId, o.name AS organization,
+            e.requirements, e.facilities, e.contact_name AS contactName,
+            e.contact_phone AS contactPhone, e.contact_email AS contactEmail,
+            o.id AS organizationId, o.name AS organization,
             c.id AS categoryId, c.name AS category,
             (SELECT COUNT(*) FROM registrations r
              WHERE r.event_id = e.id AND r.status = 'registered') AS registeredCount
@@ -151,7 +149,10 @@ function scopedRole(role) {
     const organizationId = positiveId(request.params.organizationId);
     if (!organizationId) return response.status(400).json({ error: 'ID organisasi tidak valid.' });
     const allowed = request.auth.roles.some((assignment) =>
-      assignment.role === role && Number(assignment.organizationId) === organizationId);
+      assignment.role === role && (
+        Number(assignment.organizationId) === organizationId ||
+        (role === 'pic_ormawa' && assignment.organizationId == null)
+      ));
     if (!allowed) return response.status(403).json({ error: 'Hak akses organisasi tidak sesuai.' });
     return next();
   };
@@ -167,6 +168,10 @@ function parseEvent(body) {
   const title = text(body?.title, 255);
   const description = text(body?.description, 20000);
   const location = text(body?.location, 255);
+  const facilities = body?.facilities == null ? null : text(body.facilities, 5000);
+  const contactName = body?.contactName == null ? null : text(body.contactName, 150);
+  const contactPhone = body?.contactPhone == null ? null : text(body.contactPhone, 40);
+  const contactEmail = body?.contactEmail == null ? null : text(body.contactEmail, 255);
   const requirements = body?.requirements == null ? null : text(body.requirements, 5000);
   const startAt = dateTime(body?.startAt);
   const endAt = dateTime(body?.endAt);
@@ -181,6 +186,10 @@ function parseEvent(body) {
       !Number.isSafeInteger(quota) || quota < 1 || quota > 100000 ||
       typeof allowExternal !== 'boolean' ||
       (body?.requirements != null && !requirements) ||
+      (body?.facilities != null && !facilities) ||
+      (body?.contactName != null && !contactName) ||
+      (body?.contactPhone != null && !contactPhone) ||
+      (body?.contactEmail != null && !contactEmail) ||
       (body?.categoryId != null && !categoryId) ||
       (registrationStart === null) !== (registrationEnd === null) ||
       (body?.registrationStart != null && !registrationStart) ||
@@ -214,7 +223,7 @@ function parseEvent(body) {
       (cleanTargets.some((target) => target.type === 'all') && cleanTargets.length !== 1) ||
       (allowExternal && cleanTargets.some((target) => target.type !== 'all'))) return null;
 
-  return { title, description, location, requirements, startAt, endAt,
+  return { title, description, location, facilities, contactName, contactPhone, contactEmail, requirements, startAt, endAt,
     registrationStart, registrationEnd, quota, categoryId, allowExternal,
     sessions: cleanSessions, targets: cleanTargets };
 }
@@ -306,9 +315,11 @@ router.post('/organizations/:organizationId/events', requireAuth, scopedRole('ad
     }
     const [created] = await connection.execute(
       `INSERT INTO events (organization_id, created_by, category_id, title, description, location,
+        facilities, contact_name, contact_phone, contact_email,
         start_at, end_at, quota, registration_start, registration_end, requirements, allow_external)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [organizationId, request.auth.id, data.categoryId, data.title, data.description, data.location,
+        data.facilities, data.contactName, data.contactPhone, data.contactEmail,
         data.startAt, data.endAt, data.quota, data.registrationStart, data.registrationEnd, data.requirements,
         data.allowExternal],
     );
@@ -351,9 +362,11 @@ router.put('/organizations/:organizationId/events/:eventId', requireAuth, scoped
     }
     await connection.execute(
       `UPDATE events SET category_id = ?, title = ?, description = ?, location = ?,
+       facilities = ?, contact_name = ?, contact_phone = ?, contact_email = ?,
        start_at = ?, end_at = ?, quota = ?, registration_start = ?, registration_end = ?, requirements = ?, allow_external = ?
        WHERE id = ?`,
-      [data.categoryId, data.title, data.description, data.location, data.startAt, data.endAt,
+      [data.categoryId, data.title, data.description, data.location,
+        data.facilities, data.contactName, data.contactPhone, data.contactEmail, data.startAt, data.endAt,
         data.quota, data.registrationStart, data.registrationEnd, data.requirements, data.allowExternal, eventId],
     );
     await replaceSessionsAndTargets(connection, eventId, data);
@@ -373,7 +386,15 @@ router.get('/organizations/:organizationId/events/:eventId', requireAuth,
     if (!eventId) return response.status(400).json({ error: 'ID kegiatan tidak valid.' });
     const organizationId = positiveId(request.params.organizationId);
     const [[event], [sessions], [targets], [documents]] = await Promise.all([
-      pool.execute('SELECT id, title, description, location, start_at AS startAt, end_at AS endAt, quota, requirements, allow_external AS allowExternal, approval_status AS status FROM events WHERE id = ? AND organization_id = ?', [eventId, organizationId]),
+      pool.execute(
+        `SELECT e.id, e.title, e.description, e.location, e.facilities,
+                e.contact_name AS contactName, e.contact_phone AS contactPhone, e.contact_email AS contactEmail,
+                e.start_at AS startAt, e.end_at AS endAt, e.quota, e.requirements, e.allow_external AS allowExternal,
+                e.approval_status AS status, e.category_id AS categoryId, c.name AS category
+         FROM events e LEFT JOIN event_categories c ON c.id = e.category_id
+         WHERE e.id = ? AND e.organization_id = ?`,
+        [eventId, organizationId],
+      ),
       pool.execute('SELECT id, session_name AS name, start_at AS startAt, end_at AS endAt FROM event_sessions WHERE event_id = ? ORDER BY start_at', [eventId]),
       pool.execute('SELECT id, target_type AS type, study_program_id AS studyProgramId, enrollment_year AS enrollmentYear FROM event_targets WHERE event_id = ?', [eventId]),
       pool.execute('SELECT id, document_type AS type, file_name AS fileName, version FROM event_documents WHERE event_id = ? ORDER BY version DESC', [eventId]),
@@ -486,9 +507,10 @@ router.post('/organizations/:organizationId/events/:eventId/submit', requireAuth
     await logStatus(connection, request.auth.id, eventId, event.status, 'submitted', 'Pengajuan kegiatan oleh Admin Ormawa');
     await connection.execute(
       `INSERT INTO notifications (user_id, event_id, title, message)
-       SELECT ur.user_id, ?, 'Pengajuan kegiatan baru', ?
+       SELECT DISTINCT ur.user_id, ?, 'Pengajuan kegiatan baru', ?
        FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-       WHERE r.name = 'pic_ormawa' AND ur.organization_id = ? AND ur.revoked_at IS NULL`,
+       WHERE r.name = 'pic_ormawa' AND ur.revoked_at IS NULL
+         AND (ur.organization_id = ? OR ur.organization_id IS NULL)`,
       [eventId, `Kegiatan ${eventId} menunggu pemeriksaan.`, organizationId],
     );
     await connection.commit();
