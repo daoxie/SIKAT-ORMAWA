@@ -88,7 +88,10 @@ function AppContent() {
         <Routes>
           <Route path="/" element={<BerandaPublik />} />
           <Route path="/jelajahi" element={<JelajahiKegiatan />} />
-          <Route path="/kegiatan/:id" element={<DetailKegiatan />} />
+          <Route
+            path="/kegiatan/:id"
+            element={<DetailKegiatan user={user} onOpenLogin={() => setAuthMode('masuk')} />}
+          />
           <Route path="/kalender" element={<KalenderKegiatan />} />
           <Route
             path="/notifikasi"

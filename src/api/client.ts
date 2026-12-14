@@ -292,6 +292,10 @@ export const publicEventsApi = {
       sessions: EventSessionItem[];
       targets: EventTargetItem[];
     }>(`/api/events/${eventId}`),
+  registerForEvent: (eventId: number) =>
+    requestJson<{
+      registration: { id: number; eventId: number; ticketCode: string; status: string; price: number };
+    }>(`/api/events/${eventId}/registrations`, { method: 'POST' }),
   getPublicCalendar: (from: string, to: string) =>
     requestJson<{ range: { from: string; to: string }; events: CalendarEventItem[] }>(
       `/api/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,

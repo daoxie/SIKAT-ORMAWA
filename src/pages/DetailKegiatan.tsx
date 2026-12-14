@@ -27,9 +27,15 @@ import {
 } from 'lucide-react';
 import { EVENTS, type EventItem, formatWibTimeRange, mapApiEventToItem } from '../data/events';
 import { type EventSessionItem, publicEventsApi } from '../api/client';
+import type { AuthUser } from '../components/AuthModal';
 import avatarImg from '../assets/images/avatar.png';
 
-export default function DetailKegiatan() {
+interface DetailKegiatanProps {
+  user: AuthUser | null;
+  onOpenLogin: () => void;
+}
+
+export default function DetailKegiatan({ user, onOpenLogin }: DetailKegiatanProps) {
   const { id } = useParams<{ id: string }>();
   const [apiDetail, setApiDetail] = useState<{
     item: EventItem;
@@ -64,6 +70,29 @@ export default function DetailKegiatan() {
 
   const [activeTab, setActiveTab] = useState('tentang');
   const [saved, setSaved] = useState(false);
+  const [registrationBusy, setRegistrationBusy] = useState(false);
+  const [registrationMessage, setRegistrationMessage] = useState('');
+
+  const registerForEvent = async () => {
+    if (!user) {
+      onOpenLogin();
+      return;
+    }
+    if (!activeApiDetail) {
+      setRegistrationMessage('Pendaftaran tersedia untuk kegiatan aktif yang tersimpan di server.');
+      return;
+    }
+    setRegistrationBusy(true);
+    setRegistrationMessage('');
+    try {
+      const result = await publicEventsApi.registerForEvent(Number(activeApiDetail.item.id));
+      setRegistrationMessage(`Pendaftaran berhasil. Kode tiket: ${result.registration.ticketCode}`);
+    } catch (error) {
+      setRegistrationMessage(error instanceof Error ? error.message : 'Pendaftaran gagal. Coba lagi.');
+    } finally {
+      setRegistrationBusy(false);
+    }
+  };
 
   const scrollToSection = (sectionId: string, tabKey: string) => {
     setActiveTab(tabKey);
@@ -694,12 +723,22 @@ export default function DetailKegiatan() {
               </div>
 
               {/* Register CTA */}
-              <div className="w-full py-3.5 rounded-xl bg-[#eff4ff] text-[#163b70] text-center font-semibold text-[14px]">
-                Pendaftaran kegiatan belum tersedia
-              </div>
+              <button
+                type="button"
+                onClick={registerForEvent}
+                disabled={registrationBusy}
+                className="w-full py-3.5 rounded-xl bg-[#163b70] hover:bg-[#002552] disabled:opacity-60 text-white text-center font-semibold text-[14px]"
+              >
+                {registrationBusy ? 'Memproses pendaftaran…' : user ? 'Daftar Kegiatan' : 'Masuk untuk Mendaftar'}
+              </button>
+              {registrationMessage && (
+                <p role="status" className="text-center text-[12px] text-[#163b70]">
+                  {registrationMessage}
+                </p>
+              )}
 
               <div className="text-center text-[11px] text-[#747780]">
-                Data kegiatan ini masih contoh tampilan
+                {activeApiDetail ? 'Data kegiatan terhubung ke server' : 'Data kegiatan ini masih contoh tampilan'}
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
