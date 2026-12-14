@@ -48,6 +48,7 @@ import {
   type CalendarEventItem,
   type EventDocumentItem,
   type EventSessionItem,
+  type ExternalParticipantRegistration,
   type OrgEventDetail,
   type ScheduleConflictItem,
   type StudyProgram,
@@ -84,12 +85,14 @@ interface OrmawaEventRecord {
   documents: EventDocumentItem[];
   sessions: EventSessionItem[];
   targetType: 'all' | 'restricted';
+  allowExternal?: boolean;
   isPaid: boolean;
   priceLabel: string;
 }
 
 interface ParticipantRecord {
   id: number;
+  backendRegistrationId?: number;
   ticketCode: string;
   qrToken: string;
   name: string;
@@ -508,6 +511,7 @@ export default function AdminOrmawaPortal({
   const [formDescription, setFormDescription] = useState('');
   const [formRequirements, setFormRequirements] = useState('');
   const [formTargetType, setFormTargetType] = useState<'all' | 'restricted'>('all');
+  const [formAllowExternal, setFormAllowExternal] = useState(false);
   const [formTargetProdiId, setFormTargetProdiId] = useState<number>(1);
   const [formTargetYear, setFormTargetYear] = useState<number>(2023);
   const [formSessions, setFormSessions] = useState<
@@ -593,6 +597,7 @@ export default function AdminOrmawaPortal({
         registeredCount: 0,
         description: detail?.event.description ?? '',
         requirements: detail?.event.requirements ?? '',
+        allowExternal: detail?.event.allowExternal ?? false,
         status: detail?.event.status ?? summary.approvalStatus,
         documents: detail?.documents ?? [],
         sessions:
@@ -878,6 +883,49 @@ export default function AdminOrmawaPortal({
     [participants, activeOpEvent],
   );
 
+  useEffect(() => {
+    if (dataSource !== 'api' || !activeOpEvent?.id) return;
+    let active = true;
+    orgEventsApi.listExternalParticipants(activeOrgId, activeOpEvent.id)
+      .then(({ participants: rows }) => {
+        if (!active) return;
+        const apiParticipants: ParticipantRecord[] = rows.map((row: ExternalParticipantRegistration) => ({
+          id: 100000000 + row.registrationId,
+          backendRegistrationId: row.registrationId,
+          ticketCode: row.ticketCode ?? 'Menunggu verifikasi',
+          qrToken: '',
+          name: row.name,
+          nimOrIdentity: '-',
+          email: row.email,
+          phone: row.phone ?? '-',
+          studyProgram: row.institution ?? 'Peserta eksternal',
+          participantType: 'Peserta Umum',
+          eventId: activeOpEvent.id,
+          eventTitle: activeOpEvent.title,
+          registeredAt: row.registeredAt ? formatWibDateTime(row.registeredAt) : '-',
+          verificationStatus: row.status === 'registered'
+            ? 'Terverifikasi'
+            : row.status === 'rejected' ? 'Ditolak' : 'Menunggu Verifikasi',
+          paymentStatus: 'Gratis',
+          paymentAmount: Number(row.price ?? 0),
+          paymentMethod: 'Tanpa Biaya (Gratis)',
+          paymentRef: '-',
+          attendanceStatus: 'Belum Hadir',
+          attendedSession: null,
+          checkInTime: null,
+          certificateStatus: 'Belum Diunggah',
+          certificateFileName: null,
+          certificateNumber: null,
+        }));
+        setParticipants((prev) => [
+          ...prev.filter((item) => item.eventId !== activeOpEvent.id),
+          ...apiParticipants,
+        ]);
+      })
+      .catch(() => null);
+    return () => { active = false; };
+  }, [activeOpEvent?.id, activeOpEvent?.title, activeOrgId, dataSource]);
+
   const selectedParticipant = useMemo(
     () =>
       participants.find((p) => p.id === selectedParticipantId) ??
@@ -898,6 +946,7 @@ export default function AdminOrmawaPortal({
     setFormDescription(ev.description);
     setFormRequirements(ev.requirements);
     setFormTargetType(ev.targetType);
+    setFormAllowExternal(ev.allowExternal ?? false);
     setFormSessions(
       ev.sessions.map((s) => ({
         name: s.name,
@@ -917,6 +966,7 @@ export default function AdminOrmawaPortal({
     setFormDescription('');
     setFormRequirements('');
     setFormTargetType('all');
+    setFormAllowExternal(false);
     setFormSessions([
       {
         name: 'Sesi Utama Kegiatan',
@@ -952,6 +1002,7 @@ export default function AdminOrmawaPortal({
       endAt: localInputToUtcIso(formEndAt),
       registrationStart: formRegStart ? localInputToUtcIso(formRegStart) : null,
       registrationEnd: formRegEnd ? localInputToUtcIso(formRegEnd) : null,
+      allowExternal: formAllowExternal,
       quota: Number(formQuota) || 50,
       categoryId: formCategoryId,
       sessions: formSessions.map((s) => ({
@@ -1089,6 +1140,7 @@ export default function AdminOrmawaPortal({
                     requirements: payload.requirements ?? '',
                     sessions: payload.sessions,
                     targetType: formTargetType,
+                    allowExternal: formAllowExternal,
                     documents: updatedDocs,
                     status: nextStatus,
                   }
@@ -1113,6 +1165,7 @@ export default function AdminOrmawaPortal({
             documents: updatedDocs,
             sessions: payload.sessions,
             targetType: formTargetType,
+            allowExternal: formAllowExternal,
             isPaid: false,
             priceLabel: 'Gratis',
           };
@@ -1220,13 +1273,61 @@ export default function AdminOrmawaPortal({
   };
 
   // Manual participant add handler
-  const handleAddManualParticipant = (e: React.FormEvent) => {
+  const handleAddManualParticipant = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPartName.trim() || !newPartNim.trim() || !newPartEmail.trim()) {
+    if (!newPartName.trim() || !newPartEmail.trim() ||
+        (newPartType === 'Mahasiswa UISI' && !newPartNim.trim())) {
       setBannerMessage({
         type: 'error',
-        text: 'Nama lengkap, NIM/Identitas, dan Email wajib diisi.',
+        text: 'Nama dan email wajib diisi. NIM/identitas wajib untuk mahasiswa UISI.',
       });
+      return;
+    }
+    if (dataSource === 'api' && newPartType === 'Peserta Umum') {
+      try {
+        const result = await orgEventsApi.addExternalParticipant(activeOrgId, activeOpEvent.id, {
+          name: newPartName.trim(),
+          email: newPartEmail.trim(),
+          institution: newPartProdi.trim() || null,
+          phone: newPartPhone.trim() || null,
+        });
+        const row = result.participant;
+        const created: ParticipantRecord = {
+          id: 100000000 + row.registrationId,
+          backendRegistrationId: row.registrationId,
+          ticketCode: 'Menunggu verifikasi',
+          qrToken: '',
+          name: row.name,
+          nimOrIdentity: '-',
+          email: row.email,
+          phone: newPartPhone.trim() || '-',
+          studyProgram: newPartProdi.trim() || 'Peserta eksternal',
+          participantType: 'Peserta Umum',
+          eventId: activeOpEvent.id,
+          eventTitle: activeOpEvent.title,
+          registeredAt: 'Baru saja',
+          verificationStatus: 'Menunggu Verifikasi',
+          paymentStatus: 'Gratis',
+          paymentAmount: 0,
+          paymentMethod: 'Tanpa Biaya (Gratis)',
+          paymentRef: '-',
+          attendanceStatus: 'Belum Hadir',
+          attendedSession: null,
+          checkInTime: null,
+          certificateStatus: 'Belum Diunggah',
+          certificateFileName: null,
+          certificateNumber: null,
+        };
+        setParticipants((prev) => [created, ...prev]);
+        setSelectedParticipantId(created.id);
+        setNewPartName('');
+        setNewPartNim('');
+        setNewPartEmail('');
+        setNewPartPhone('');
+        setBannerMessage({ type: 'success', text: 'Peserta eksternal dicatat dan menunggu verifikasi.' });
+      } catch (error) {
+        setBannerMessage({ type: 'error', text: error instanceof Error ? error.message : 'Gagal menambahkan peserta eksternal.' });
+      }
       return;
     }
     const nextId = Math.max(0, ...participants.map((p) => p.id)) + 1;
@@ -1270,10 +1371,32 @@ export default function AdminOrmawaPortal({
   };
 
   // Verify external participant identity (FR-11)
-  const handleVerifyParticipant = (
+  const handleVerifyParticipant = async (
     participantId: number,
     decision: 'Terverifikasi' | 'Ditolak',
   ) => {
+    const participant = participants.find((item) => item.id === participantId);
+    if (dataSource === 'api' && participant?.participantType === 'Peserta Umum') {
+      try {
+        const result = await orgEventsApi.verifyExternalParticipant(
+          activeOrgId,
+          activeOpEvent.id,
+          participant?.backendRegistrationId ?? participantId,
+          decision === 'Terverifikasi' ? 'verified' : 'rejected',
+        );
+        setParticipants((prev) => prev.map((item) => item.id === participantId
+          ? {
+              ...item,
+              verificationStatus: decision,
+              ticketCode: result.registration.ticketCode ?? item.ticketCode,
+            }
+          : item));
+        setBannerMessage({ type: decision === 'Terverifikasi' ? 'success' : 'info', text: `Status verifikasi peserta berhasil diubah menjadi ${decision}.` });
+      } catch (error) {
+        setBannerMessage({ type: 'error', text: error instanceof Error ? error.message : 'Gagal memproses verifikasi peserta.' });
+      }
+      return;
+    }
     setParticipants((prev) =>
       prev.map((p) =>
         p.id === participantId ? { ...p, verificationStatus: decision } : p,
@@ -2689,13 +2812,33 @@ export default function AdminOrmawaPortal({
               </label>
               <select
                 value={formTargetType}
-                onChange={(e) => setFormTargetType(e.target.value as 'all' | 'restricted')}
+                onChange={(e) => {
+                  const targetType = e.target.value as 'all' | 'restricted';
+                  setFormTargetType(targetType);
+                  if (targetType === 'restricted') setFormAllowExternal(false);
+                }}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/70 text-[13.5px]"
               >
                 <option value="all">Seluruh Mahasiswa UISI &amp; Umum</option>
                 <option value="restricted">Terbatas (Program Studi / Angkatan Tertentu)</option>
               </select>
             </div>
+
+            <label className="md:col-span-2 flex items-start gap-3 rounded-xl border border-[#c4c6d1]/70 bg-[#f8f9ff] p-3.5 text-[13px] text-[#43474f]">
+              <input
+                type="checkbox"
+                checked={formAllowExternal}
+                disabled={formTargetType === 'restricted'}
+                onChange={(e) => setFormAllowExternal(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#005faf]"
+              />
+              <span>
+                <span className="block font-bold text-[#0b1c30]">Terima peserta eksternal</span>
+                {formTargetType === 'restricted'
+                  ? 'Peserta eksternal hanya dapat diaktifkan untuk sasaran seluruh peserta.'
+                  : 'Peserta umum dapat dicatat oleh Admin Ormawa dan harus diverifikasi sebelum tiket diterbitkan.'}
+              </span>
+            </label>
 
             {formTargetType === 'restricted' && (
               <>
@@ -3371,7 +3514,7 @@ export default function AdminOrmawaPortal({
               type="text"
               value={newPartNim}
               onChange={(e) => setNewPartNim(e.target.value)}
-              placeholder="NIM / NIK Identitas *"
+              placeholder={newPartType === 'Mahasiswa UISI' ? 'NIM / NIK Identitas *' : 'Identitas (opsional)'}
               className="px-3.5 py-2.5 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/70 text-[13px]"
             />
             <input

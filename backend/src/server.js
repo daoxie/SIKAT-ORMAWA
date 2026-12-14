@@ -7,6 +7,7 @@ import eventsRouter from './events.js';
 import notificationsRouter from './notifications.js';
 import calendarRouter from './calendar.js';
 import registrationsRouter from './registrations.js';
+import externalParticipantsRouter from './external-participants.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -34,6 +35,7 @@ app.use('/api', calendarRouter);
 app.use('/api/admin', requireAuth, requireSuperAdmin, adminRouter, studentsRouter);
 app.use('/api', eventsRouter);
 app.use('/api', registrationsRouter);
+app.use('/api', externalParticipantsRouter);
 
 app.get('/api/organizations/:organizationId/events',
   requireAuth,

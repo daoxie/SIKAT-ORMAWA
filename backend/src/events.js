@@ -173,11 +173,13 @@ function parseEvent(body) {
   const registrationStart = body?.registrationStart == null ? null : dateTime(body.registrationStart);
   const registrationEnd = body?.registrationEnd == null ? null : dateTime(body.registrationEnd);
   const quota = Number(body?.quota);
+  const allowExternal = body?.allowExternal ?? false;
   const categoryId = body?.categoryId == null ? null : positiveId(body.categoryId);
   const sessions = body?.sessions;
   const targets = body?.targets;
   if (!title || !description || !location || !startAt || !endAt || endAt <= startAt ||
       !Number.isSafeInteger(quota) || quota < 1 || quota > 100000 ||
+      typeof allowExternal !== 'boolean' ||
       (body?.requirements != null && !requirements) ||
       (body?.categoryId != null && !categoryId) ||
       (registrationStart === null) !== (registrationEnd === null) ||
@@ -209,10 +211,11 @@ function parseEvent(body) {
     return { type: 'restricted', studyProgramId, enrollmentYear };
   });
   if (cleanTargets.some((target) => !target) ||
-      (cleanTargets.some((target) => target.type === 'all') && cleanTargets.length !== 1)) return null;
+      (cleanTargets.some((target) => target.type === 'all') && cleanTargets.length !== 1) ||
+      (allowExternal && cleanTargets.some((target) => target.type !== 'all'))) return null;
 
   return { title, description, location, requirements, startAt, endAt,
-    registrationStart, registrationEnd, quota, categoryId,
+    registrationStart, registrationEnd, quota, categoryId, allowExternal,
     sessions: cleanSessions, targets: cleanTargets };
 }
 
@@ -303,10 +306,11 @@ router.post('/organizations/:organizationId/events', requireAuth, scopedRole('ad
     }
     const [created] = await connection.execute(
       `INSERT INTO events (organization_id, created_by, category_id, title, description, location,
-        start_at, end_at, quota, registration_start, registration_end, requirements)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        start_at, end_at, quota, registration_start, registration_end, requirements, allow_external)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [organizationId, request.auth.id, data.categoryId, data.title, data.description, data.location,
-        data.startAt, data.endAt, data.quota, data.registrationStart, data.registrationEnd, data.requirements],
+        data.startAt, data.endAt, data.quota, data.registrationStart, data.registrationEnd, data.requirements,
+        data.allowExternal],
     );
     await replaceSessionsAndTargets(connection, created.insertId, data);
     await connection.commit();
@@ -347,10 +351,10 @@ router.put('/organizations/:organizationId/events/:eventId', requireAuth, scoped
     }
     await connection.execute(
       `UPDATE events SET category_id = ?, title = ?, description = ?, location = ?,
-       start_at = ?, end_at = ?, quota = ?, registration_start = ?, registration_end = ?, requirements = ?
+       start_at = ?, end_at = ?, quota = ?, registration_start = ?, registration_end = ?, requirements = ?, allow_external = ?
        WHERE id = ?`,
       [data.categoryId, data.title, data.description, data.location, data.startAt, data.endAt,
-        data.quota, data.registrationStart, data.registrationEnd, data.requirements, eventId],
+        data.quota, data.registrationStart, data.registrationEnd, data.requirements, data.allowExternal, eventId],
     );
     await replaceSessionsAndTargets(connection, eventId, data);
     await connection.commit();
@@ -369,7 +373,7 @@ router.get('/organizations/:organizationId/events/:eventId', requireAuth,
     if (!eventId) return response.status(400).json({ error: 'ID kegiatan tidak valid.' });
     const organizationId = positiveId(request.params.organizationId);
     const [[event], [sessions], [targets], [documents]] = await Promise.all([
-      pool.execute('SELECT id, title, description, location, start_at AS startAt, end_at AS endAt, quota, requirements, approval_status AS status FROM events WHERE id = ? AND organization_id = ?', [eventId, organizationId]),
+      pool.execute('SELECT id, title, description, location, start_at AS startAt, end_at AS endAt, quota, requirements, allow_external AS allowExternal, approval_status AS status FROM events WHERE id = ? AND organization_id = ?', [eventId, organizationId]),
       pool.execute('SELECT id, session_name AS name, start_at AS startAt, end_at AS endAt FROM event_sessions WHERE event_id = ? ORDER BY start_at', [eventId]),
       pool.execute('SELECT id, target_type AS type, study_program_id AS studyProgramId, enrollment_year AS enrollmentYear FROM event_targets WHERE event_id = ?', [eventId]),
       pool.execute('SELECT id, document_type AS type, file_name AS fileName, version FROM event_documents WHERE event_id = ? ORDER BY version DESC', [eventId]),

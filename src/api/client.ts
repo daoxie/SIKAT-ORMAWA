@@ -89,6 +89,7 @@ export interface OrgEventDetail {
     endAt: string;
     quota: number;
     requirements: string | null;
+    allowExternal: boolean;
     status: 'draft' | 'submitted' | 'revision' | 'approved' | 'rejected';
   };
   sessions: EventSessionItem[];
@@ -312,6 +313,7 @@ export interface UpsertEventPayload {
   endAt: string;
   registrationStart?: string | null;
   registrationEnd?: string | null;
+  allowExternal: boolean;
   quota: number;
   categoryId?: number | null;
   sessions: EventSessionItem[];
@@ -391,4 +393,37 @@ export const orgEventsApi = {
     }>(
       `/api/organizations/${organizationId}/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
     ),
+  listExternalParticipants: (organizationId: number, eventId: number) =>
+    requestJson<{ participants: ExternalParticipantRegistration[] }>(
+      `/api/organizations/${organizationId}/events/${eventId}/participants`,
+    ),
+  addExternalParticipant: (organizationId: number, eventId: number, payload: {
+    name: string;
+    email: string;
+    institution?: string | null;
+    phone?: string | null;
+  }) => requestJson<{ participant: ExternalParticipantRegistration }>(
+    `/api/organizations/${organizationId}/events/${eventId}/participants/external`,
+    { method: 'POST', body: JSON.stringify(payload) },
+  ),
+  verifyExternalParticipant: (organizationId: number, eventId: number, registrationId: number,
+    decision: 'verified' | 'rejected') => requestJson<{ registration: { id: number; status: string; ticketCode?: string } }>(
+    `/api/organizations/${organizationId}/events/${eventId}/participants/${registrationId}/verify`,
+    { method: 'POST', body: JSON.stringify({ decision }) },
+  ),
 };
+
+export interface ExternalParticipantRegistration {
+  registrationId: number;
+  externalParticipantId: number;
+  id?: number;
+  status: 'pending' | 'registered' | 'rejected' | 'cancelled';
+  ticketCode?: string | null;
+  price?: number;
+  registeredAt?: string;
+  name: string;
+  email: string;
+  institution: string | null;
+  phone: string | null;
+  verifiedAt?: string | null;
+}
