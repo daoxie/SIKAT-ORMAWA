@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Search,
@@ -16,7 +16,8 @@ import {
   Info,
   Home,
 } from 'lucide-react';
-import { EVENTS } from '../data/events';
+import { EVENTS, type EventItem, mapApiEventToItem } from '../data/events';
+import { publicEventsApi } from '../api/client';
 
 type StatusTab = 'semua' | 'buka' | 'segera' | 'penuh' | 'tutup';
 
@@ -33,10 +34,55 @@ export default function JelajahiKegiatan() {
   const [sortBy, setSortBy] = useState<'terdekat' | 'skpi' | 'kuota'>('terdekat');
   const [currentPage, setCurrentPage] = useState(1);
 
+  const [apiEvents, setApiEvents] = useState<EventItem[] | null>(null);
+  const [apiCategories, setApiCategories] = useState<{ id: number; name: string }[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void publicEventsApi
+      .listCategories()
+      .then((res) => {
+        if (!cancelled) setApiCategories(res.categories);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const matchedCat = apiCategories.find((c) => c.name === selectedCategory);
+    void publicEventsApi
+      .listEvents({
+        page: currentPage,
+        pageSize: 12,
+        categoryId: matchedCat?.id,
+        q: searchQuery.trim() || undefined,
+      })
+      .then((res) => {
+        if (!cancelled && res.events.length > 0) {
+          setApiEvents(res.events.map(mapApiEventToItem));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentPage, selectedCategory, searchQuery, apiCategories]);
+
+  const baseEvents = apiEvents && apiEvents.length > 0 ? apiEvents : EVENTS;
+
   const filteredEvents = useMemo(() => {
-    return EVENTS.filter((ev) => {
+    return baseEvents.filter((ev) => {
       if (statusTab !== 'semua' && ev.status !== statusTab) return false;
-      if (selectedCategory !== 'Semua Kategori' && ev.category !== selectedCategory) return false;
+      if (
+        selectedCategory !== 'Semua Kategori' &&
+        ev.category !== selectedCategory &&
+        ev.categoryLabel !== selectedCategory
+      ) {
+        return false;
+      }
       if (
         selectedLocation !== 'Semua Lokasi' &&
         !ev.location.toLowerCase().includes(selectedLocation.toLowerCase())
@@ -58,7 +104,7 @@ export default function JelajahiKegiatan() {
       if (sortBy === 'kuota') return b.quotaMax - b.quotaCurrent - (a.quotaMax - a.quotaCurrent);
       return Number(a.id) - Number(b.id);
     });
-  }, [statusTab, selectedCategory, selectedLocation, searchQuery, sortBy]);
+  }, [baseEvents, statusTab, selectedCategory, selectedLocation, searchQuery, sortBy]);
 
   const handleResetFilters = () => {
     setStatusTab('semua');

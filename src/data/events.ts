@@ -324,3 +324,112 @@ export const CATEGORY_CARDS = [
     iconColor: 'text-[#005faf]',
   },
 ] as const;
+
+export function formatWibDateShort(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '-';
+  return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(date);
+}
+
+export function formatWibTimeRange(startIso: string, endIso: string): string {
+  const start = new Date(startIso);
+  const end = new Date(endIso);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return '-';
+  const fmt = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return `${fmt.format(start)} - ${fmt.format(end)} WIB`;
+}
+
+export function mapApiEventToItem(apiEv: {
+  id: number;
+  title: string;
+  description: string;
+  location: string;
+  startAt: string;
+  endAt: string;
+  quota: number;
+  registrationStart: string | null;
+  registrationEnd: string | null;
+  organization: string;
+  category: string | null;
+  registeredCount: number;
+}): EventItem {
+  const now = Date.now();
+  const regStart = apiEv.registrationStart ? new Date(apiEv.registrationStart).getTime() : null;
+  const regEnd = apiEv.registrationEnd ? new Date(apiEv.registrationEnd).getTime() : null;
+  const endMs = new Date(apiEv.endAt).getTime();
+
+  let status: EventStatus = 'buka';
+  let statusLabel = 'Pendaftaran Buka';
+  if (apiEv.registeredCount >= apiEv.quota) {
+    status = 'penuh';
+    statusLabel = 'Kuota Penuh';
+  } else if ((regEnd && now > regEnd) || now > endMs) {
+    status = 'tutup';
+    statusLabel = 'Selesai / Ditutup';
+  } else if (regStart && now < regStart) {
+    status = 'segera';
+    statusLabel = 'Segera Hadir';
+  }
+
+  const catLower = (apiEv.category ?? '').toLowerCase();
+  let category: EventCategory = 'Seminar';
+  let image = eventTechImg;
+  if (catLower.includes('workshop') || catLower.includes('pelatihan')) {
+    category = 'Workshop';
+    image = eventUiuxImg;
+  } else if (catLower.includes('kompetisi') || catLower.includes('lomba')) {
+    category = 'Kompetisi';
+    image = eventUiuxKalenderImg;
+  } else if (catLower.includes('pengabdian')) {
+    category = 'Pengabdian';
+    image = eventBinadesaImg;
+  } else if (catLower.includes('olahraga')) {
+    category = 'Olahraga';
+    image = eventFutsalImg;
+  } else if (catLower.includes('seni')) {
+    category = 'Seni & Musik';
+    image = eventTechImg;
+  }
+
+  const remaining = Math.max(0, apiEv.quota - apiEv.registeredCount);
+
+  return {
+    id: String(apiEv.id),
+    slug: String(apiEv.id),
+    title: apiEv.title,
+    categoryLabel: apiEv.category ?? 'Kegiatan Kampus',
+    category,
+    organizer: apiEv.organization,
+    organizerShort: apiEv.organization,
+    status,
+    statusLabel,
+    image,
+    date: formatWibDateShort(apiEv.startAt),
+    time: formatWibTimeRange(apiEv.startAt, apiEv.endAt),
+    location: apiEv.location,
+    audience: 'Mahasiswa UISI',
+    skpiPoints: 4,
+    priceLabel: 'Terverifikasi Kampus',
+    isFree: true,
+    quotaLabel: 'Kuota Peserta:',
+    quotaCurrent: Number(apiEv.registeredCount ?? 0),
+    quotaMax: Number(apiEv.quota),
+    quotaStatusText:
+      status === 'penuh'
+        ? `${apiEv.quota} / ${apiEv.quota} Terpenuhi`
+        : `Sisa ${remaining} / ${apiEv.quota} Kursi`,
+    ctaLabel: 'Lihat Detail Kegiatan',
+    eventCode: `EVT-UISI-${String(apiEv.id).padStart(4, '0')}`,
+    description: apiEv.description,
+  };
+}

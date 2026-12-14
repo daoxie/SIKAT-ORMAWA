@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { Menu, X } from 'lucide-react';
+import { LayoutDashboard, Menu, X } from 'lucide-react';
 import avatarImg from '../assets/images/avatar.png';
 import logoSikatImg from '../assets/images/logo-sikat-ormawa.png';
 import type { AuthUser } from './AuthModal';
 import NotificationBell from './NotificationBell';
 import type { AppNotification } from '../data/notifications';
+import { getHomeRouteForUser } from '../api/client';
 
 interface NavbarProps {
   user: AuthUser | null;
@@ -98,19 +99,27 @@ export default function Navbar({
           />
           {user ? (
             <>
+              {getHomeRouteForUser(user) !== '/' && (
+                <Link
+                  to={getHomeRouteForUser(user)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-[9px] rounded-[8px] bg-[#163b70] hover:bg-[#002552] text-white text-[13.5px] font-semibold transition-colors"
+                >
+                  <LayoutDashboard className="w-4 h-4" />
+                  <span>Dashboard</span>
+                </Link>
+              )}
               <span className="text-[14px] font-semibold text-[#002552] max-w-40 truncate" title={user.email}>{user.name}</span>
               <img src={avatarImg} alt="Profil pengguna" className="w-9 h-9 rounded-full object-cover border border-[#c4c6d1]" />
               <button type="button" onClick={onLogout} className="px-[17px] py-[9px] rounded-[8px] border border-[#c4c6d1] bg-white text-[#163b70] text-[14px] font-semibold cursor-pointer">Keluar</button>
             </>
           ) : (
           <>
-          <button
-            type="button"
-            onClick={() => onOpenAuthModal?.('masuk')}
-            className="px-[17px] py-[9px] rounded-[8px] border border-[#c4c6d1] bg-white hover:bg-[#eff4ff] text-[#163b70] text-[14px] font-semibold transition-colors cursor-pointer"
+          <Link
+            to="/login"
+            className="px-[17px] py-[9px] rounded-[8px] border border-[#c4c6d1] bg-white hover:bg-[#eff4ff] text-[#163b70] text-[14px] font-semibold transition-colors"
           >
             Masuk
-          </button>
+          </Link>
           <button
             type="button"
             onClick={() => onOpenAuthModal?.('daftar')}
@@ -175,21 +184,27 @@ export default function Navbar({
           <div className="flex gap-2 pt-2 border-t border-slate-100">
             {user ? (
               <>
+                {getHomeRouteForUser(user) !== '/' && (
+                  <Link
+                    to={getHomeRouteForUser(user)}
+                    onClick={() => setMobileOpen(false)}
+                    className="py-2.5 px-3.5 rounded-[8px] bg-[#163b70] text-white text-[13.5px] font-semibold"
+                  >
+                    Dashboard
+                  </Link>
+                )}
                 <span className="flex-1 py-2.5 text-[14px] font-semibold text-[#002552] truncate">{user.name}</span>
                 <button type="button" onClick={() => { setMobileOpen(false); onLogout(); }} className="py-2.5 px-4 rounded-[8px] border border-[#c4c6d1] text-[#163b70] text-[14px] font-semibold">Keluar</button>
               </>
             ) : (
             <>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileOpen(false);
-                onOpenAuthModal?.('masuk');
-              }}
-              className="flex-1 py-2.5 rounded-[8px] border border-[#c4c6d1] text-[#163b70] text-[14px] font-semibold"
+            <Link
+              to="/login"
+              onClick={() => setMobileOpen(false)}
+              className="flex-1 py-2.5 rounded-[8px] border border-[#c4c6d1] text-[#163b70] text-[14px] font-semibold text-center"
             >
               Masuk
-            </button>
+            </Link>
             <button
               type="button"
               onClick={() => {

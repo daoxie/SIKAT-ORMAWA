@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -25,12 +25,41 @@ import {
   AlertCircle,
   Sparkles,
 } from 'lucide-react';
-import { EVENTS } from '../data/events';
+import { EVENTS, type EventItem, formatWibTimeRange, mapApiEventToItem } from '../data/events';
+import { type EventSessionItem, publicEventsApi } from '../api/client';
 import avatarImg from '../assets/images/avatar.png';
 
 export default function DetailKegiatan() {
   const { id } = useParams<{ id: string }>();
-  const event = EVENTS.find((e) => e.slug === id || e.id === id) || EVENTS[0];
+  const [apiDetail, setApiDetail] = useState<{
+    item: EventItem;
+    requirements: string | null;
+    sessions: EventSessionItem[];
+  } | null>(null);
+
+  useEffect(() => {
+    const numericId = Number(id);
+    if (!Number.isSafeInteger(numericId) || numericId < 1) return;
+    let cancelled = false;
+    void publicEventsApi
+      .getEventDetail(numericId)
+      .then((res) => {
+        if (!cancelled) {
+          setApiDetail({
+            item: mapApiEventToItem(res.event),
+            requirements: res.event.requirements,
+            sessions: res.sessions,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  const activeApiDetail = apiDetail && apiDetail.item.id === id ? apiDetail : null;
+  const event = activeApiDetail?.item || EVENTS.find((e) => e.slug === id || e.id === id) || EVENTS[0];
   const relatedEvents = EVENTS.filter((e) => e.id !== event.id).slice(0, 3);
 
   const [activeTab, setActiveTab] = useState('tentang');
@@ -407,33 +436,40 @@ export default function DetailKegiatan() {
                 </div>
 
                 <div className="space-y-2.5">
-                  {[
-                    {
-                      time: '08:30 - 09:00',
-                      title: 'Registrasi Peserta & Setup Device Figma',
-                      desc: 'Presensi QR barcode di Lab C-204, pembagian name tag, konfigurasi akses Figma Education Community UISI.',
-                    },
-                    {
-                      time: '09:00 - 11:45',
-                      title: 'Sesi 1: Problem Framing & Rapid Design Thinking Sprint',
-                      desc: 'Studi kasus nyata: merancang solusi portal digital kampus. Praktik persona mapping dan user journey.',
-                    },
-                    {
-                      time: '11:45 - 13:00',
-                      title: 'ISHOMA & Networking Session Mahasiswa',
-                      desc: 'Makan siang bersama di selasar Lab C, ibadah dzuhur di Masjid Kampus UISI, dan diskusi santai antar UKM.',
-                    },
-                    {
-                      time: '13:00 - 14:45',
-                      title: 'Sesi 2: Hands-on High-Fidelity UI Design & Smart Prototyping',
-                      desc: 'Membangun clickable prototype di Figma, penerapan micro-interactions, responsive layout grid, dan Figma Variables.',
-                    },
-                    {
-                      time: '14:45 - 15:30',
-                      title: 'Showcase, Expert Critique & Penerbitan SKPI',
-                      desc: 'Presentasi 3 karya prototype terbaik, pemberian feedback kurasi, dan pengesahan presensi SKPI.',
-                    },
-                  ].map((sesi, idx) => (
+                  {(activeApiDetail && activeApiDetail.sessions.length > 0
+                    ? activeApiDetail.sessions.map((s) => ({
+                        time: formatWibTimeRange(s.startAt, s.endAt),
+                        title: s.name,
+                        desc: `Sesi terjadwal kegiatan ${event.title} di ${event.location}.`,
+                      }))
+                    : [
+                        {
+                          time: '08:30 - 09:00',
+                          title: 'Registrasi Peserta & Setup Device Figma',
+                          desc: 'Presensi QR barcode di Lab C-204, pembagian name tag, konfigurasi akses Figma Education Community UISI.',
+                        },
+                        {
+                          time: '09:00 - 11:45',
+                          title: 'Sesi 1: Problem Framing & Rapid Design Thinking Sprint',
+                          desc: 'Studi kasus nyata: merancang solusi portal digital kampus. Praktik persona mapping dan user journey.',
+                        },
+                        {
+                          time: '11:45 - 13:00',
+                          title: 'ISHOMA & Networking Session Mahasiswa',
+                          desc: 'Makan siang bersama di selasar Lab C, ibadah dzuhur di Masjid Kampus UISI, dan diskusi santai antar UKM.',
+                        },
+                        {
+                          time: '13:00 - 14:45',
+                          title: 'Sesi 2: Hands-on High-Fidelity UI Design & Smart Prototyping',
+                          desc: 'Membangun clickable prototype di Figma, penerapan micro-interactions, responsive layout grid, dan Figma Variables.',
+                        },
+                        {
+                          time: '14:45 - 15:30',
+                          title: 'Showcase, Expert Critique & Penerbitan SKPI',
+                          desc: 'Presentasi 3 karya prototype terbaik, pemberian feedback kurasi, dan pengesahan presensi SKPI.',
+                        },
+                      ]
+                  ).map((sesi, idx) => (
                     <div
                       key={idx}
                       className="p-3.5 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2"

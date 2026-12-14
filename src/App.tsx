@@ -8,6 +8,10 @@ import JelajahiKegiatan from './pages/JelajahiKegiatan';
 import DetailKegiatan from './pages/DetailKegiatan';
 import KalenderKegiatan from './pages/KalenderKegiatan';
 import NotifikasiPage from './pages/NotifikasiPage';
+import LoginPage from './pages/LoginPage';
+import SuperAdminPortal from './pages/SuperAdminPortal';
+import KemahasiswaanPortal from './pages/KemahasiswaanPortal';
+import AdminOrmawaPortal from './pages/AdminOrmawaPortal';
 import { useNotifications } from './hooks/useNotifications';
 
 function ScrollToTop() {
@@ -19,6 +23,7 @@ function ScrollToTop() {
 }
 
 function AppContent() {
+  const { pathname } = useLocation();
   const [authMode, setAuthMode] = useState<'masuk' | 'daftar' | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const {
@@ -39,34 +44,46 @@ function AppContent() {
 
   useEffect(() => {
     fetch('/api/auth/me', { credentials: 'same-origin' })
-      .then((response) => response.ok ? response.json() : null)
-      .then((result) => setUser(result?.user ?? null))
-      .catch(() => setUser(null));
+      .then((response) => (response.ok ? response.json() : null))
+      .then((result) => {
+        if (result?.user) {
+          setUser(result.user);
+        }
+      })
+      .catch(() => null);
   }, []);
 
   const logout = async () => {
     try {
-      const response = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
-      if (!response.ok) throw new Error('Logout failed');
-      setUser(null);
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
     } catch {
-      window.alert('Gagal keluar. Coba lagi setelah koneksi ke server pulih.');
+      // Allow local/preview session to clear cleanly if backend is offline
+    } finally {
+      setUser(null);
     }
   };
+
+  const isStandaloneView =
+    pathname.startsWith('/login') ||
+    pathname.startsWith('/super-admin') ||
+    pathname.startsWith('/kemahasiswaan') ||
+    pathname.startsWith('/admin-ormawa');
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f8f9ff]">
       <ScrollToTop />
-      <Navbar
-        user={user}
-        onOpenAuthModal={setAuthMode}
-        onLogout={logout}
-        notifications={notifications}
-        unreadCount={unreadCount}
-        notificationSource={notificationSource}
-        onMarkNotificationRead={markAsRead}
-        onMarkAllNotificationsRead={markAllAsRead}
-      />
+      {!isStandaloneView && (
+        <Navbar
+          user={user}
+          onOpenAuthModal={setAuthMode}
+          onLogout={logout}
+          notifications={notifications}
+          unreadCount={unreadCount}
+          notificationSource={notificationSource}
+          onMarkNotificationRead={markAsRead}
+          onMarkAllNotificationsRead={markAllAsRead}
+        />
+      )}
       <main className="flex-1">
         <Routes>
           <Route path="/" element={<BerandaPublik />} />
@@ -95,9 +112,52 @@ function AppContent() {
               />
             }
           />
+          <Route path="/login" element={<LoginPage onLogin={setUser} />} />
+          <Route
+            path="/super-admin/*"
+            element={
+              <SuperAdminPortal
+                user={user}
+                onLogout={logout}
+                notifications={notifications}
+                unreadCount={unreadCount}
+                notificationSource={notificationSource}
+                onMarkNotificationRead={markAsRead}
+                onMarkAllNotificationsRead={markAllAsRead}
+              />
+            }
+          />
+          <Route
+            path="/kemahasiswaan/*"
+            element={
+              <KemahasiswaanPortal
+                user={user}
+                onLogout={logout}
+                notifications={notifications}
+                unreadCount={unreadCount}
+                notificationSource={notificationSource}
+                onMarkNotificationRead={markAsRead}
+                onMarkAllNotificationsRead={markAllAsRead}
+              />
+            }
+          />
+          <Route
+            path="/admin-ormawa/*"
+            element={
+              <AdminOrmawaPortal
+                user={user}
+                onLogout={logout}
+                notifications={notifications}
+                unreadCount={unreadCount}
+                notificationSource={notificationSource}
+                onMarkNotificationRead={markAsRead}
+                onMarkAllNotificationsRead={markAllAsRead}
+              />
+            }
+          />
         </Routes>
       </main>
-      <Footer />
+      {!isStandaloneView && <Footer />}
       <AuthModal
         mode={authMode}
         onClose={() => setAuthMode(null)}

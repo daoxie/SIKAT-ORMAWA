@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -23,7 +23,8 @@ import {
   Settings,
 } from 'lucide-react';
 import heroCampusImg from '../assets/images/hero-campus.png';
-import { EVENTS, CATEGORY_CARDS } from '../data/events';
+import { EVENTS, CATEGORY_CARDS, type EventItem, mapApiEventToItem } from '../data/events';
+import { publicEventsApi } from '../api/client';
 
 const CATEGORY_ICONS: Record<string, React.ReactNode> = {
   Seminar: <BookOpen className="w-5 h-5" />,
@@ -36,8 +37,28 @@ const CATEGORY_ICONS: Record<string, React.ReactNode> = {
 
 export default function BerandaPublik() {
   const [activeFilter, setActiveFilter] = useState<'semua' | 'buka' | 'segera' | 'gratis'>('semua');
+  const [apiEvents, setApiEvents] = useState<EventItem[] | null>(null);
 
-  const filteredEvents = EVENTS.slice(0, 4).filter((ev) => {
+  useEffect(() => {
+    let cancelled = false;
+    void publicEventsApi
+      .listEvents({ page: 1, pageSize: 8 })
+      .then((res) => {
+        if (!cancelled && res.events.length > 0) {
+          setApiEvents(res.events.map(mapApiEventToItem));
+        }
+      })
+      .catch(() => {
+        // Fallback to EVENTS sample data when backend is offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const sourceEvents = apiEvents && apiEvents.length > 0 ? apiEvents : EVENTS;
+
+  const filteredEvents = sourceEvents.slice(0, 4).filter((ev) => {
     if (activeFilter === 'semua') return true;
     if (activeFilter === 'buka') return ev.status === 'buka';
     if (activeFilter === 'segera') return ev.status === 'segera' || ev.statusLabel.includes('Segera');
@@ -45,7 +66,7 @@ export default function BerandaPublik() {
     return true;
   });
 
-  const displayEvents = filteredEvents.length > 0 ? filteredEvents : EVENTS.slice(0, 4);
+  const displayEvents = filteredEvents.length > 0 ? filteredEvents : sourceEvents.slice(0, 4);
 
   // Mini calendar grid (Maret - April 2025) matching screenshot
   const calendarWeeks = [

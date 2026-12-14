@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Calendar as CalendarIcon,
@@ -20,7 +20,8 @@ import {
   Info,
 } from 'lucide-react';
 import eventUiuxKalenderImg from '../assets/images/event-uiux-kalender.png';
-import { EVENTS } from '../data/events';
+import { EVENTS, formatWibDateShort, formatWibTimeRange } from '../data/events';
+import { type CalendarEventItem, publicEventsApi } from '../api/client';
 
 interface CalendarDayCell {
   day: string;
@@ -251,6 +252,23 @@ export default function KalenderKegiatan() {
   const [selectedDateKey, setSelectedDateKey] = useState('apr-26');
   const [searchTerm, setSearchTerm] = useState('');
   const [syncedMessage, setSyncedMessage] = useState(false);
+  const [apiCalendarEvents, setApiCalendarEvents] = useState<CalendarEventItem[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const now = new Date();
+    const from = `${now.getFullYear()}-01-01`;
+    const to = `${now.getFullYear()}-12-31`;
+    void publicEventsApi
+      .getPublicCalendar(from, to)
+      .then((res) => {
+        if (!cancelled) setApiCalendarEvents(res.events);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const selectedCell = APRIL_CELLS.find((c) => c.key === selectedDateKey) || APRIL_CELLS[26];
   const selectedSlug = selectedCell.events?.[0]?.slug || 'workshop-uiux-sprint';
@@ -434,10 +452,26 @@ export default function KalenderKegiatan() {
             {viewMode === 'daftar' ? (
               <div className="bg-white rounded-2xl border border-[#c4c6d1]/70 p-5 space-y-3 shadow-xs">
                 <h3 className="font-heading font-bold text-[17px] text-[#002552] mb-2">
-                  Daftar Agenda Bulan April - Mei 2025
+                  {apiCalendarEvents.length > 0
+                    ? `Daftar Agenda Terpublikasi (${apiCalendarEvents.length} Kegiatan)`
+                    : 'Daftar Agenda Bulan April - Mei 2025'}
                 </h3>
-                {EVENTS.filter((e) =>
-                  searchTerm ? e.title.toLowerCase().includes(searchTerm.toLowerCase()) : true
+                {(apiCalendarEvents.length > 0
+                  ? apiCalendarEvents
+                      .filter((e) =>
+                        searchTerm ? e.title.toLowerCase().includes(searchTerm.toLowerCase()) : true,
+                      )
+                      .map((ev) => ({
+                        id: String(ev.id),
+                        slug: String(ev.id),
+                        organizerShort: ev.organization,
+                        date: `${formatWibDateShort(ev.startAt)} • ${formatWibTimeRange(ev.startAt, ev.endAt)}`,
+                        title: ev.title,
+                        location: ev.location,
+                      }))
+                  : EVENTS.filter((e) =>
+                      searchTerm ? e.title.toLowerCase().includes(searchTerm.toLowerCase()) : true,
+                    )
                 ).map((ev) => (
                   <Link
                     key={ev.id}
