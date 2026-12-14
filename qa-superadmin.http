@@ -1,0 +1,123 @@
+### SIKAT ORMAWA - QA Super Admin
+# Gunakan dengan extension VS Code "REST Client" (Humao).
+# Jalankan request LOGIN terlebih dahulu. REST Client menyimpan cookie sesi
+# untuk request berikutnya. Password diminta lewat prompt tersembunyi.
+# Jalankan request satu per satu dengan klik "Send Request".
+#
+# Untuk test organisasi baru, buat organisasi lalu salin ID hasil response
+# ke variabel organizationId di bawah sebelum membuat akun.
+
+@baseUrl = http://localhost:3001
+@organizationId = 4
+
+### Cek koneksi database
+GET {{baseUrl}}/api/health/db
+
+### Login Super Admin
+# @prompt email Email Super Admin
+# @prompt password Password Super Admin
+# @name loginSuperAdmin
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+### Lihat organisasi
+GET {{baseUrl}}/api/admin/organizations
+
+### Tambah organisasi QA
+# @prompt organizationName Nama organisasi QA
+# @prompt abbreviation Singkatan organisasi QA
+# @name createOrganization
+POST {{baseUrl}}/api/admin/organizations
+Content-Type: application/json
+
+{
+  "name": "{{organizationName}}",
+  "type": "HIMPUNAN",
+  "abbreviation": "{{abbreviation}}",
+  "description": "Organisasi untuk pengujian QA"
+}
+
+### Lihat akun dan role
+GET {{baseUrl}}/api/admin/users
+
+### Buat akun Admin Ormawa untuk organisasiId di atas
+# Email harus unik dan menggunakan domain UISI.
+# @prompt name Nama Admin QA
+# @prompt email Email Admin QA yang belum terdaftar
+# @prompt password Password Admin QA (minimal 12 karakter)
+# @prompt reason Alasan pembuatan akun
+# @name createAdmin
+POST {{baseUrl}}/api/admin/users
+Content-Type: application/json
+
+{
+  "name": "{{name}}",
+  "email": "{{email}}",
+  "password": "{{password}}",
+  "role": "admin_ormawa",
+  "organizationId": {{organizationId}},
+  "reason": "{{reason}}"
+}
+
+### Buat akun PIC Ormawa untuk organisasiId di atas
+# Email harus unik dan menggunakan domain UISI.
+# @prompt name Nama PIC QA
+# @prompt email Email PIC QA yang belum terdaftar
+# @prompt password Password PIC QA (minimal 12 karakter)
+# @prompt reason Alasan pembuatan akun
+# @name createPic
+POST {{baseUrl}}/api/admin/users
+Content-Type: application/json
+
+{
+  "name": "{{name}}",
+  "email": "{{email}}",
+  "password": "{{password}}",
+  "role": "pic_ormawa",
+  "organizationId": {{organizationId}},
+  "reason": "{{reason}}"
+}
+
+### Tambah role ke akun yang sudah ada
+# @prompt userId ID akun yang akan diberi role
+# @prompt role Role yang ditambahkan: admin_ormawa atau pic_ormawa
+# @prompt reason Alasan perubahan hak akses
+# @name assignRole
+POST {{baseUrl}}/api/admin/users/{{userId}}/roles
+Content-Type: application/json
+
+{
+  "role": "{{role}}",
+  "organizationId": {{organizationId}},
+  "reason": "{{reason}}"
+}
+
+### Cabut role berdasarkan assignmentId
+# Endpoint sukses mengembalikan 204 tanpa body.
+# @prompt assignmentId ID penetapan role yang akan dicabut
+# @prompt reason Alasan pencabutan role
+# @name revokeRole
+POST {{baseUrl}}/api/admin/role-assignments/{{assignmentId}}/revoke
+Content-Type: application/json
+
+{
+  "reason": "{{reason}}"
+}
+
+### Nonaktifkan akun QA
+# Gunakan hanya akun QA, jangan akun yang dipakai tim.
+# @prompt userId ID akun QA yang akan dinonaktifkan
+# @prompt reason Alasan penonaktifan akun
+# @name deactivateUser
+PATCH {{baseUrl}}/api/admin/users/{{userId}}/status
+Content-Type: application/json
+
+{
+  "isActive": false,
+  "reason": "{{reason}}"
+}

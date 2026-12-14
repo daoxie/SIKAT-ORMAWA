@@ -87,6 +87,16 @@ CREATE TABLE `event_categories` (
   `description` TEXT NULL
 ) ENGINE=InnoDB;
 
+INSERT INTO `event_categories` (`name`, `description`) VALUES
+  ('Seminar', 'Seminar, diskusi, dan kegiatan edukasi'),
+  ('Workshop', 'Lokakarya dan pelatihan praktik'),
+  ('Kompetisi', 'Lomba dan kompetisi mahasiswa'),
+  ('Pengabdian Masyarakat', 'Kegiatan pengabdian kepada masyarakat'),
+  ('Olahraga', 'Kegiatan olahraga dan kebugaran'),
+  ('Seni & Musik', 'Kegiatan seni, budaya, dan musik'),
+  ('Pelatihan', 'Pelatihan keterampilan dan kepemimpinan')
+ON DUPLICATE KEY UPDATE `description` = VALUES(`description`);
+
 -- events
 CREATE TABLE `events` (
   `id` BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -96,6 +106,10 @@ CREATE TABLE `events` (
   `title` VARCHAR(255) NOT NULL,
   `description` TEXT NOT NULL,
   `location` VARCHAR(255) NOT NULL,
+  `facilities` TEXT NULL,
+  `contact_name` VARCHAR(150) NULL,
+  `contact_phone` VARCHAR(40) NULL,
+  `contact_email` VARCHAR(255) NULL,
   `start_at` TIMESTAMP NOT NULL,
   `end_at` TIMESTAMP NOT NULL,
   `quota` INT NOT NULL,

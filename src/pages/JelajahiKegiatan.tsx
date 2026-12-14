@@ -16,7 +16,7 @@ import {
   Info,
   Home,
 } from 'lucide-react';
-import { EVENTS, type EventItem, mapApiEventToItem } from '../data/events';
+import { type EventItem, mapApiEventToItem } from '../data/events';
 import { publicEventsApi } from '../api/client';
 
 type StatusTab = 'semua' | 'buka' | 'segera' | 'penuh' | 'tutup';
@@ -34,7 +34,8 @@ export default function JelajahiKegiatan() {
   const [sortBy, setSortBy] = useState<'terdekat' | 'skpi' | 'kuota'>('terdekat');
   const [currentPage, setCurrentPage] = useState(1);
 
-  const [apiEvents, setApiEvents] = useState<EventItem[] | null>(null);
+  const [apiEvents, setApiEvents] = useState<EventItem[]>([]);
+  const [totalEvents, setTotalEvents] = useState(0);
   const [apiCategories, setApiCategories] = useState<{ id: number; name: string }[]>([]);
 
   useEffect(() => {
@@ -61,17 +62,23 @@ export default function JelajahiKegiatan() {
         q: searchQuery.trim() || undefined,
       })
       .then((res) => {
-        if (!cancelled && res.events.length > 0) {
+        if (!cancelled) {
           setApiEvents(res.events.map(mapApiEventToItem));
+          setTotalEvents(res.total);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) {
+          setApiEvents([]);
+          setTotalEvents(0);
+        }
+      });
     return () => {
       cancelled = true;
     };
   }, [currentPage, selectedCategory, searchQuery, apiCategories]);
 
-  const baseEvents = apiEvents && apiEvents.length > 0 ? apiEvents : EVENTS;
+  const baseEvents = apiEvents;
 
   const filteredEvents = useMemo(() => {
     return baseEvents.filter((ev) => {
@@ -116,11 +123,11 @@ export default function JelajahiKegiatan() {
   };
 
   const tabs: { key: StatusTab; label: string; count: number }[] = [
-    { key: 'semua', label: 'Semua Status', count: 48 },
-    { key: 'buka', label: 'Pendaftaran Dibuka', count: 28 },
-    { key: 'segera', label: 'Segera Hadir', count: 9 },
-    { key: 'penuh', label: 'Kuota Penuh', count: 7 },
-    { key: 'tutup', label: 'Selesai / Ditutup', count: 4 },
+    { key: 'semua', label: 'Semua Status', count: totalEvents },
+    { key: 'buka', label: 'Pendaftaran Dibuka', count: baseEvents.filter((ev) => ev.status === 'buka').length },
+    { key: 'segera', label: 'Segera Hadir', count: baseEvents.filter((ev) => ev.status === 'segera').length },
+    { key: 'penuh', label: 'Kuota Penuh', count: baseEvents.filter((ev) => ev.status === 'penuh').length },
+    { key: 'tutup', label: 'Selesai / Ditutup', count: baseEvents.filter((ev) => ev.status === 'tutup').length },
   ];
 
   return (
@@ -253,13 +260,9 @@ export default function JelajahiKegiatan() {
                 className="w-full px-3 py-2 rounded-lg bg-[#f8f9ff] border border-[#c4c6d1]/80 text-[13px] font-medium text-[#002552] focus:outline-none focus:border-[#005faf]"
               >
                 <option>Semua Kategori</option>
-                <option>Seminar</option>
-                <option>Workshop</option>
-                <option>Kompetisi</option>
-                <option>Pengabdian</option>
-                <option>Olahraga</option>
-                <option>Seni &amp; Musik</option>
-                <option>Pelatihan</option>
+                {apiCategories.map((category) => (
+                  <option key={category.id} value={category.name}>{category.name}</option>
+                ))}
               </select>
             </div>
 

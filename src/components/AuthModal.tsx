@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { X, ShieldCheck } from 'lucide-react';
+import { getHomeRouteForUser } from '../api/client';
 
 export interface AuthUser {
   id: number;
@@ -16,6 +18,7 @@ interface AuthModalProps {
 }
 
 export default function AuthModal({ mode, onClose, onSwitchMode, onLogin }: AuthModalProps) {
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -42,6 +45,7 @@ export default function AuthModal({ mode, onClose, onSwitchMode, onLogin }: Auth
       setPassword('');
       onLogin(result.user as AuthUser);
       onClose();
+      navigate(getHomeRouteForUser(result.user as AuthUser));
     } catch {
       setError('Server belum dapat dihubungi. Pastikan backend dan database berjalan.');
     } finally {

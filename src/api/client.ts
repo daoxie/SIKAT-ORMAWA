@@ -77,6 +77,8 @@ export interface OrgEventSummary {
   approvalStatus: 'draft' | 'submitted' | 'revision' | 'approved' | 'rejected';
   startAt: string;
   endAt: string;
+  categoryId: number | null;
+  category: string | null;
 }
 
 export interface OrgEventDetail {
@@ -85,12 +87,18 @@ export interface OrgEventDetail {
     title: string;
     description: string;
     location: string;
+    facilities: string | null;
+    contactName: string | null;
+    contactPhone: string | null;
+    contactEmail: string | null;
     startAt: string;
     endAt: string;
     quota: number;
     requirements: string | null;
     allowExternal: boolean;
     status: 'draft' | 'submitted' | 'revision' | 'approved' | 'rejected';
+    categoryId: number | null;
+    category: string | null;
   };
   sessions: EventSessionItem[];
   targets: EventTargetItem[];
@@ -208,10 +216,10 @@ export const adminApi = {
     email: string;
     password: string;
     role: 'admin_ormawa' | 'pic_ormawa';
-    organizationId: number;
+    organizationId: number | null;
     reason: string;
   }) =>
-    requestJson<{ user: { id: number; name: string; email: string; role: string; organizationId: number } }>(
+    requestJson<{ user: { id: number; name: string; email: string; role: string; organizationId: number | null } }>(
       '/api/admin/users',
       {
         method: 'POST',
@@ -225,9 +233,9 @@ export const adminApi = {
     }),
   assignRole: (
     userId: number,
-    payload: { role: 'admin_ormawa' | 'pic_ormawa'; organizationId: number; reason: string },
+    payload: { role: 'admin_ormawa' | 'pic_ormawa'; organizationId: number | null; reason: string },
   ) =>
-    requestJson<{ assignment: { id: number; userId: number; role: string; organizationId: number } }>(
+    requestJson<{ assignment: { id: number; userId: number; role: string; organizationId: number | null } }>(
       `/api/admin/users/${userId}/roles`,
       {
         method: 'POST',
@@ -289,14 +297,45 @@ export const publicEventsApi = {
     requestJson<{ categories: { id: number; name: string }[] }>('/api/event-categories'),
   getEventDetail: (eventId: number) =>
     requestJson<{
-      event: PublicEventSummary & { requirements: string | null };
+      event: PublicEventSummary & {
+        requirements: string | null;
+        facilities: string | null;
+        contactName: string | null;
+        contactPhone: string | null;
+        contactEmail: string | null;
+      };
       sessions: EventSessionItem[];
       targets: EventTargetItem[];
     }>(`/api/events/${eventId}`),
-  registerForEvent: (eventId: number) =>
+  registerForEvent: (eventId: number, ticketTypeId?: number) =>
     requestJson<{
-      registration: { id: number; eventId: number; ticketCode: string; status: string; price: number };
-    }>(`/api/events/${eventId}/registrations`, { method: 'POST' }),
+      registration: {
+        id: number;
+        eventId: number;
+        ticketCode: string | null;
+        status: string;
+        price: number;
+        paymentRequired: boolean;
+      };
+    }>(`/api/events/${eventId}/registrations`, {
+      method: 'POST',
+      ...(ticketTypeId ? { body: JSON.stringify({ ticketTypeId }) } : {}),
+    }),
+  listPublicTicketTypes: (eventId: number) =>
+    requestJson<{ ticketTypes: TicketType[] }>(`/api/events/${eventId}/ticket-types`),
+  uploadPaymentProof: (registrationId: number, file: File) =>
+    requestJson<{ payment: { id: number; amount: number; status: string } }>(
+      `/api/me/registrations/${registrationId}/payments/proof`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': file.type || 'application/octet-stream' },
+        body: file,
+      },
+    ),
+  listMyRegistrationPayments: (registrationId: number) =>
+    requestJson<{ payments: PaymentRecord[] }>(`/api/me/registrations/${registrationId}/payments`),
+  myPaymentProofUrl: (registrationId: number, paymentId: number) =>
+    `/api/me/registrations/${registrationId}/payments/${paymentId}/proof`,
   getPublicCalendar: (from: string, to: string) =>
     requestJson<{ range: { from: string; to: string }; events: CalendarEventItem[] }>(
       `/api/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
@@ -308,6 +347,10 @@ export interface UpsertEventPayload {
   title: string;
   description: string;
   location: string;
+  facilities?: string | null;
+  contactName?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
   requirements?: string | null;
   startAt: string;
   endAt: string;
@@ -321,6 +364,10 @@ export interface UpsertEventPayload {
 }
 
 export const orgEventsApi = {
+  listReviewOrganizations: () =>
+    requestJson<{ organizations: Organization[] }>('/api/review/organizations'),
+  getOrganization: (organizationId: number) =>
+    requestJson<{ organization: Organization }>(`/api/organizations/${organizationId}`),
   listOrgEvents: (organizationId: number) =>
     requestJson<{ events: OrgEventSummary[] }>(`/api/organizations/${organizationId}/events`),
   getOrgEvent: (organizationId: number, eventId: number) =>
@@ -393,6 +440,18 @@ export const orgEventsApi = {
     }>(
       `/api/organizations/${organizationId}/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
     ),
+  listTicketTypes: (organizationId: number, eventId: number) =>
+    requestJson<{ ticketTypes: TicketType[] }>(
+      `/api/organizations/${organizationId}/events/${eventId}/ticket-types`,
+    ),
+  createTicketType: (organizationId: number, eventId: number, payload: {
+    name: string;
+    price: number;
+    quota?: number | null;
+  }) => requestJson<{ ticketType: TicketType }>(
+    `/api/organizations/${organizationId}/events/${eventId}/ticket-types`,
+    { method: 'POST', body: JSON.stringify(payload) },
+  ),
   listExternalParticipants: (organizationId: number, eventId: number) =>
     requestJson<{ participants: ExternalParticipantRegistration[] }>(
       `/api/organizations/${organizationId}/events/${eventId}/participants`,
@@ -402,6 +461,7 @@ export const orgEventsApi = {
     email: string;
     institution?: string | null;
     phone?: string | null;
+    ticketTypeId?: number;
   }) => requestJson<{ participant: ExternalParticipantRegistration }>(
     `/api/organizations/${organizationId}/events/${eventId}/participants/external`,
     { method: 'POST', body: JSON.stringify(payload) },
@@ -411,19 +471,78 @@ export const orgEventsApi = {
     `/api/organizations/${organizationId}/events/${eventId}/participants/${registrationId}/verify`,
     { method: 'POST', body: JSON.stringify({ decision }) },
   ),
+  listPayments: (organizationId: number, eventId: number) =>
+    requestJson<{ payments: PaymentRecord[] }>(
+      `/api/organizations/${organizationId}/events/${eventId}/payments`,
+    ),
+  reviewPayment: (organizationId: number, eventId: number, registrationId: number,
+    paymentId: number, decision: 'confirmed' | 'rejected', notes?: string) =>
+    requestJson<{ registration: { id: number; status: string; ticketCode: string | null } }>(
+      `/api/organizations/${organizationId}/events/${eventId}/registrations/${registrationId}/payments/${paymentId}/review`,
+      { method: 'POST', body: JSON.stringify({ decision, ...(notes ? { notes } : {}) }) },
+    ),
+  paymentProofUrl: (organizationId: number, eventId: number, paymentId: number) =>
+    `/api/organizations/${organizationId}/events/${eventId}/payments/${paymentId}/proof`,
 };
 
 export interface ExternalParticipantRegistration {
   registrationId: number;
   externalParticipantId: number;
   id?: number;
-  status: 'pending' | 'registered' | 'rejected' | 'cancelled';
+  status: 'pending' | 'pending_payment' | 'registered' | 'rejected' | 'cancelled';
   ticketCode?: string | null;
   price?: number;
+  paymentAccessToken?: string | null;
+  ticketTypeId?: number;
   registeredAt?: string;
   name: string;
   email: string;
   institution: string | null;
   phone: string | null;
   verifiedAt?: string | null;
+}
+
+export const externalPaymentsApi = {
+  getStatus: (registrationId: number, token: string) =>
+    requestJson<{
+      registration: { id: number; status: string; price: number; ticketCode: string | null };
+      payment: { id: number; status: 'pending' | 'confirmed' | 'rejected'; notes: string | null; submittedAt: string } | null;
+    }>(`/api/external/registrations/${registrationId}/payment`, {
+      headers: { 'X-Registration-Token': token },
+    }),
+  uploadProof: (registrationId: number, token: string, file: File) =>
+    requestJson<{ payment: { id: number; amount: number; status: string } }>(
+      `/api/external/registrations/${registrationId}/payment/proof`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': file.type || 'application/octet-stream',
+          'X-Registration-Token': token,
+        },
+        body: file,
+      },
+    ),
+};
+
+export interface TicketType {
+  id: number | null;
+  name: string;
+  price: number;
+  quota: number | null;
+  isActive?: boolean;
+}
+
+export interface PaymentRecord {
+  paymentId?: number;
+  id?: number;
+  registrationId?: number;
+  amount: number;
+  status: 'pending' | 'confirmed' | 'rejected';
+  submittedAt?: string;
+  notes: string | null;
+  studentName?: string | null;
+  email?: string | null;
+  externalName?: string | null;
+  studentId?: number | null;
+  externalParticipantId?: number | null;
 }

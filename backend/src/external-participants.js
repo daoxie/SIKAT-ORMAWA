@@ -43,7 +43,15 @@ async function registrationWindowOpen(connection, eventId) {
   return rows.length > 0;
 }
 
-async function freeTicketType(connection, event) {
+async function selectedTicketType(connection, event, requestedTicketTypeId) {
+  if (requestedTicketTypeId) {
+    const [selected] = await connection.execute(
+      `SELECT id, price, quota FROM ticket_types
+       WHERE id = ? AND event_id = ? AND is_active = 1 FOR UPDATE`,
+      [requestedTicketTypeId, event.id],
+    );
+    return selected[0] ?? null;
+  }
   const [allTypes] = await connection.execute(
     `SELECT id, price, quota FROM ticket_types
      WHERE event_id = ? AND is_active = 1 ORDER BY id LIMIT 1 FOR UPDATE`,
@@ -78,7 +86,8 @@ router.get('/organizations/:organizationId/events/:eventId/participants', requir
     if (!events.length) return response.status(404).json({ error: 'Kegiatan tidak ditemukan.' });
 
     const [participants] = await pool.execute(
-      `SELECT r.id AS registrationId, r.status, r.ticket_code AS ticketCode,
+      `SELECT r.id AS registrationId, r.status,
+              CASE WHEN r.status = 'registered' THEN r.ticket_code ELSE NULL END AS ticketCode,
               r.price_snapshot AS price, r.registered_at AS registeredAt,
               ep.id AS externalParticipantId, ep.name, ep.email,
               ep.institution, ep.phone,
@@ -97,8 +106,13 @@ router.post('/organizations/:organizationId/events/:eventId/participants/externa
     const organizationId = positiveId(request.params.organizationId);
     const eventId = positiveId(request.params.eventId);
     const participant = externalInput(request.body);
+    const requestedTicketTypeId = request.body?.ticketTypeId == null
+      ? null : positiveId(request.body.ticketTypeId);
     if (!organizationId || !eventId || !participant) {
       return response.status(400).json({ error: 'ID kegiatan dan data peserta eksternal yang valid wajib diisi.' });
+    }
+    if (request.body?.ticketTypeId != null && !requestedTicketTypeId) {
+      return response.status(400).json({ error: 'Jenis tiket tidak valid.' });
     }
 
     const connection = await pool.getConnection();
@@ -138,10 +152,10 @@ router.post('/organizations/:organizationId/events/:eventId/participants/externa
         return response.status(409).json({ error: 'Kuota kegiatan sudah penuh.' });
       }
 
-      const ticketType = await freeTicketType(connection, event);
+      const ticketType = await selectedTicketType(connection, event, requestedTicketTypeId);
       if (!ticketType) {
         await connection.rollback();
-        return response.status(409).json({ error: 'Pendaftaran tiket berbayar belum didukung.' });
+        return response.status(409).json({ error: 'Jenis tiket tidak ditemukan. Pilih tiket yang masih aktif.' });
       }
       if (ticketType.quota !== null) {
         const [[{ count: ticketCount }]] = await connection.execute(
@@ -161,11 +175,14 @@ router.post('/organizations/:organizationId/events/:eventId/participants/externa
         [participant.name, participant.email, participant.institution, participant.phone],
       );
       const externalParticipantId = external.insertId;
+      const paid = Number(ticketType.price) > 0;
+      const ticketCode = paid ? `SKT-${randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase()}` : null;
+      const paymentAccessToken = paid ? randomUUID() : null;
       const [created] = await connection.execute(
         `INSERT INTO registrations
-          (event_id, external_participant_id, ticket_type_id, price_snapshot, status)
-         VALUES (?, ?, ?, ?, 'pending')`,
-        [eventId, externalParticipantId, ticketType.id, ticketType.price],
+          (event_id, external_participant_id, ticket_type_id, ticket_code, qr_token, price_snapshot, status)
+         VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
+        [eventId, externalParticipantId, ticketType.id, ticketCode, paymentAccessToken, ticketType.price],
       );
       await connection.commit();
       return response.status(201).json({
@@ -174,7 +191,10 @@ router.post('/organizations/:organizationId/events/:eventId/participants/externa
           externalParticipantId,
           name: participant.name,
           email: participant.email,
-          status: 'pending',
+          status: paid ? 'pending_payment' : 'pending',
+          price: Number(ticketType.price),
+          ticketTypeId: ticketType.id,
+          paymentAccessToken,
         },
       });
     } catch (error) {
@@ -207,7 +227,7 @@ router.post('/organizations/:organizationId/events/:eventId/participants/:regist
         return response.status(404).json({ error: 'Kegiatan tidak ditemukan.' });
       }
       const [rows] = await connection.execute(
-        `SELECT id, status FROM registrations
+        `SELECT id, status, price_snapshot AS price FROM registrations
          WHERE id = ? AND event_id = ? AND external_participant_id IS NOT NULL FOR UPDATE`,
         [registrationId, eventId],
       );
@@ -219,6 +239,10 @@ router.post('/organizations/:organizationId/events/:eventId/participants/:regist
       if (registration.status !== 'pending') {
         await connection.rollback();
         return response.status(409).json({ error: 'Pendaftaran ini sudah diproses.' });
+      }
+      if (Number(registration.price) > 0) {
+        await connection.rollback();
+        return response.status(409).json({ error: 'Pendaftaran berbayar harus diproses melalui verifikasi pembayaran.' });
       }
 
       if (decision === 'verified') {

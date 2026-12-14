@@ -102,7 +102,9 @@ export function requireOrganizationRole(...allowedRoles) {
       return response.status(400).json({ error: 'ID organisasi tidak valid.' });
     }
     const allowed = request.auth.roles.some(({ role, organizationId: scope }) =>
-      role === 'super_admin' || (allowedRoles.includes(role) && Number(scope) === organizationId));
+      role === 'super_admin' ||
+      (allowedRoles.includes(role) && Number(scope) === organizationId) ||
+      (allowedRoles.includes('pic_ormawa') && role === 'pic_ormawa' && scope == null));
     if (!allowed) return response.status(403).json({ error: 'Akses organisasi ditolak.' });
     return next();
   };

@@ -12,6 +12,7 @@ import LoginPage from './pages/LoginPage';
 import SuperAdminPortal from './pages/SuperAdminPortal';
 import KemahasiswaanPortal from './pages/KemahasiswaanPortal';
 import AdminOrmawaPortal from './pages/AdminOrmawaPortal';
+import ExternalPaymentPage from './pages/ExternalPaymentPage';
 import { useNotifications } from './hooks/useNotifications';
 
 function ScrollToTop() {
@@ -68,11 +69,12 @@ function AppContent() {
     pathname.startsWith('/super-admin') ||
     pathname.startsWith('/kemahasiswaan') ||
     pathname.startsWith('/admin-ormawa');
+  const standalone = isStandaloneView || pathname.startsWith('/external-payment');
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f8f9ff]">
       <ScrollToTop />
-      {!isStandaloneView && (
+      {!standalone && (
         <Navbar
           user={user}
           onOpenAuthModal={setAuthMode}
@@ -116,6 +118,7 @@ function AppContent() {
             }
           />
           <Route path="/login" element={<LoginPage onLogin={setUser} />} />
+          <Route path="/external-payment/:registrationId" element={<ExternalPaymentPage />} />
           <Route
             path="/super-admin/*"
             element={
@@ -160,7 +163,7 @@ function AppContent() {
           />
         </Routes>
       </main>
-      {!isStandaloneView && <Footer />}
+      {!standalone && <Footer />}
       <AuthModal
         mode={authMode}
         onClose={() => setAuthMode(null)}

@@ -145,10 +145,13 @@ router.post('/users', async (request, response) => {
   const name = text(request.body?.name, 150);
   const email = campusEmail(request.body?.email);
   const role = request.body?.role;
-  const organizationId = positiveId(request.body?.organizationId);
+  const organizationId = role === 'pic_ormawa' && request.body?.organizationId == null
+    ? null : positiveId(request.body?.organizationId);
   const reason = text(request.body?.reason, 2000);
   const password = request.body?.password;
-  if (!name || !email || !MANAGED_ROLES.has(role) || !organizationId || !reason || typeof password !== 'string') {
+  if (!name || !email || !MANAGED_ROLES.has(role) || !reason || typeof password !== 'string' ||
+      (role === 'admin_ormawa' && !organizationId) ||
+      (role === 'pic_ormawa' && request.body?.organizationId != null)) {
     return response.status(400).json({ error: 'Data akun dan alasan penetapan peran wajib diisi.' });
   }
   let passwordHash;
@@ -161,7 +164,7 @@ router.post('/users', async (request, response) => {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    if (!(await activeOrganization(connection, organizationId))) {
+    if (organizationId && !(await activeOrganization(connection, organizationId))) {
       await connection.rollback();
       return response.status(404).json({ error: 'Organisasi aktif tidak ditemukan.' });
     }
@@ -190,17 +193,20 @@ router.post('/users', async (request, response) => {
 router.post('/users/:userId/roles', async (request, response) => {
   const userId = positiveId(request.params.userId);
   const role = request.body?.role;
-  const organizationId = positiveId(request.body?.organizationId);
+  const organizationId = role === 'pic_ormawa' && request.body?.organizationId == null
+    ? null : positiveId(request.body?.organizationId);
   const reason = text(request.body?.reason, 2000);
-  if (!userId || !MANAGED_ROLES.has(role) || !organizationId || !reason) {
-    return response.status(400).json({ error: 'Peran, organisasi, dan alasan wajib diisi.' });
+  if (!userId || !MANAGED_ROLES.has(role) || !reason ||
+      (role === 'admin_ormawa' && !organizationId) ||
+      (role === 'pic_ormawa' && request.body?.organizationId != null)) {
+    return response.status(400).json({ error: 'Peran, organisasi untuk Admin Ormawa, dan alasan wajib diisi.' });
   }
 
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
     const [users] = await connection.execute('SELECT id FROM users WHERE id = ? AND is_active = 1 LIMIT 1', [userId]);
-    if (!users.length || !(await activeOrganization(connection, organizationId))) {
+    if (!users.length || (organizationId && !(await activeOrganization(connection, organizationId)))) {
       await connection.rollback();
       return response.status(404).json({ error: 'Pengguna atau organisasi aktif tidak ditemukan.' });
     }

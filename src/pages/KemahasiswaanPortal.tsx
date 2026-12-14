@@ -32,10 +32,10 @@ import {
 import {
   ApiError,
   type CalendarEventItem,
+  type Organization,
   type OrgEventDetail,
   type OrgEventSummary,
   orgEventsApi,
-  publicEventsApi,
 } from '../api/client';
 import { formatWibDateShort, formatWibTimeRange } from '../data/events';
 
@@ -184,10 +184,12 @@ export default function KemahasiswaanPortal({
 
   const defaultOrgId = useMemo(() => {
     const picRole = user?.roles.find((r) => r.role === 'pic_ormawa' && r.organizationId);
-    return picRole?.organizationId ?? 1;
+    return picRole?.organizationId ?? 0;
   }, [user]);
+  const hasGlobalPicRole = user?.roles.some((r) => r.role === 'pic_ormawa' && r.organizationId == null) ?? false;
 
   const [orgScopeId, setOrgScopeId] = useState<number>(defaultOrgId);
+  const [reviewOrganizations, setReviewOrganizations] = useState<Organization[]>([]);
   const [submissions, setSubmissions] = useState<SubmissionItem[]>(SAMPLE_SUBMISSIONS);
   const [selectedId, setSelectedId] = useState<number>(SAMPLE_SUBMISSIONS[0].id);
   const [calendarItems, setCalendarItems] = useState<CalendarEventItem[]>([]);
@@ -203,19 +205,34 @@ export default function KemahasiswaanPortal({
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [submittingDecision, setSubmittingDecision] = useState(false);
 
+  useEffect(() => {
+    setOrgScopeId(defaultOrgId);
+  }, [defaultOrgId]);
+
   const loadOrgSubmissions = useCallback(async (targetOrgId: number) => {
     try {
-      const listRes = await orgEventsApi.listOrgEvents(targetOrgId);
+      const { organizations } = await orgEventsApi.listReviewOrganizations();
+      setReviewOrganizations(organizations);
+      const selectedOrganizations = targetOrgId
+        ? organizations.filter((organization) => organization.id === targetOrgId)
+        : organizations;
+      const eventLists = await Promise.all(selectedOrganizations.map(async (organization) => ({
+        organization,
+        result: await orgEventsApi.listOrgEvents(organization.id),
+      })));
+      const eventRows = eventLists.flatMap(({ organization, result }) =>
+        result.events.map((event) => ({ organization, event })),
+      );
       const details = await Promise.all(
-        listRes.events.slice(0, 20).map(async (ev: OrgEventSummary) => {
+        eventRows.map(async ({ organization, event: ev }: { organization: Organization; event: OrgEventSummary }) => {
           try {
-            const det: OrgEventDetail = await orgEventsApi.getOrgEvent(targetOrgId, ev.id);
+            const det: OrgEventDetail = await orgEventsApi.getOrgEvent(organization.id, ev.id);
             const kakDoc = det.documents.find((d) => d.type === 'kak');
             const propDoc = det.documents.find((d) => d.type === 'proposal');
             return {
               id: ev.id,
-              organizationId: targetOrgId,
-              organizationName: `Organisasi #${targetOrgId}`,
+              organizationId: organization.id,
+              organizationName: organization.abbreviation || organization.name,
               title: det.event.title,
               category: 'Kegiatan Ormawa',
               submitter: 'Admin Ormawa',
@@ -235,8 +252,8 @@ export default function KemahasiswaanPortal({
           } catch {
             return {
               id: ev.id,
-              organizationId: targetOrgId,
-              organizationName: `Organisasi #${targetOrgId}`,
+              organizationId: organization.id,
+              organizationName: organization.abbreviation || organization.name,
               title: ev.title,
               category: 'Kegiatan Ormawa',
               submitter: 'Admin Ormawa',
@@ -255,34 +272,38 @@ export default function KemahasiswaanPortal({
         }),
       );
       setApiConnected(true);
-      if (details.length > 0) {
-        setSubmissions(details);
-        setSelectedId(details[0].id);
-      }
+      setSubmissions(details);
+      setSelectedId(details[0]?.id ?? 0);
     } catch {
       setApiConnected(false);
+      setSubmissions([]);
+      setSelectedId(0);
     }
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     const year = new Date().getFullYear();
-    void Promise.all([
-      orgEventsApi.listOrgEvents(orgScopeId),
-      orgEventsApi.getOrgCalendar(orgScopeId, `${year}-01-01`, `${year}-12-31`).catch(() =>
-        publicEventsApi.getPublicCalendar(`${year}-01-01`, `${year}-12-31`),
-      ),
-    ])
-      .then(async ([listRes, calRes]) => {
+    void orgEventsApi.listReviewOrganizations()
+      .then(async ({ organizations }) => {
         if (cancelled) return;
-        setApiConnected(true);
-        setCalendarItems(calRes.events);
-        if (listRes.events.length > 0) {
-          await loadOrgSubmissions(orgScopeId);
-        }
+        setReviewOrganizations(organizations);
+        const selectedOrganizations = orgScopeId
+          ? organizations.filter((organization) => organization.id === orgScopeId)
+          : organizations;
+        const calendars = await Promise.all(selectedOrganizations.map((organization) =>
+          orgEventsApi.getOrgCalendar(organization.id, `${year}-01-01`, `${year}-12-31`),
+        ));
+        if (cancelled) return;
+        setCalendarItems(calendars.flatMap((result) => result.events));
+        await loadOrgSubmissions(orgScopeId);
       })
       .catch(() => {
-        if (!cancelled) setApiConnected(false);
+        if (!cancelled) {
+          setApiConnected(false);
+          setCalendarItems([]);
+          setSubmissions([]);
+        }
       });
     return () => {
       cancelled = true;
@@ -440,15 +461,20 @@ export default function KemahasiswaanPortal({
       onMarkAllNotificationsRead={onMarkAllNotificationsRead}
       headerExtra={
         <div className="hidden md:flex items-center gap-2">
-          <label className="text-[11.5px] text-[#747780] font-semibold">ID Org:</label>
-          <input
-            type="number"
-            min={1}
+          <label className="text-[11.5px] text-[#747780] font-semibold">Organisasi:</label>
+          <select
             value={orgScopeId}
-            onChange={(e) => setOrgScopeId(Math.max(1, Number(e.target.value) || 1))}
-            className="w-16 px-2 py-1 rounded-lg border border-[#c4c6d1] text-[12.5px] font-bold text-[#002552]"
-            title="ID Organisasi yang diperiksa pada API /api/organizations/:id/events"
-          />
+            onChange={(e) => setOrgScopeId(Number(e.target.value))}
+            className="max-w-52 px-2 py-1 rounded-lg border border-[#c4c6d1] text-[12.5px] font-bold text-[#002552]"
+            aria-label="Filter organisasi"
+          >
+            {hasGlobalPicRole && <option value={0}>Semua Organisasi</option>}
+            {reviewOrganizations.map((organization) => (
+              <option key={organization.id} value={organization.id}>
+                {organization.abbreviation || organization.name}
+              </option>
+            ))}
+          </select>
         </div>
       }
     >
@@ -782,6 +808,11 @@ export default function KemahasiswaanPortal({
         pathname.includes('/review-kak') ||
         pathname.includes('/persetujuan')) && (
         <>
+          {!apiConnected && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              Portal belum berhasil memuat data API. Daftar contoh tidak mewakili pengajuan di database. Periksa sesi akun Kemahasiswaan, lalu tekan <strong>Muat ulang</strong>.
+            </div>
+          )}
           {/* 4 Summary Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-2xl border border-[#c4c6d1]/50 p-5">
@@ -839,6 +870,13 @@ export default function KemahasiswaanPortal({
                   <option value="revision">Perlu Revisi</option>
                   <option value="rejected">Ditolak</option>
                 </select>
+                <button
+                  type="button"
+                  onClick={() => void loadOrgSubmissions(orgScopeId)}
+                  className="px-3 py-2 rounded-xl bg-[#163b70] text-white text-[13px] font-semibold hover:bg-[#002552]"
+                >
+                  Muat ulang
+                </button>
               </div>
             </div>
 
@@ -855,6 +893,15 @@ export default function KemahasiswaanPortal({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
+                  {filteredSubmissions.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-5 py-8 text-center text-sm text-slate-600">
+                        {apiConnected
+                          ? 'Belum ada kegiatan untuk organisasi ini. Periksa pilihan organisasi dan status pengajuan.'
+                          : 'API belum tersambung. Daftar yang tampil adalah data contoh.'}
+                      </td>
+                    </tr>
+                  )}
                   {filteredSubmissions.map((item, idx) => {
                     const st = statusBadge(item.status);
                     const isSelected = item.id === selectedSubmission.id;
@@ -905,6 +952,12 @@ export default function KemahasiswaanPortal({
             </div>
           </div>
 
+          {apiConnected && submissions.length === 0 ? (
+            <div className="rounded-xl border border-blue-200 bg-blue-50 p-5 text-sm text-blue-950">
+              Tidak ada kegiatan untuk {orgScopeId ? 'organisasi yang dipilih' : 'organisasi aktif'}. Periksa pilihan organisasi di bagian atas, lalu tekan <strong>Muat ulang</strong>.
+            </div>
+          ) : (
+          <>
           {/* 2-Column Info Pengajuan + Pratinjau Berkas KAK */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div className="lg:col-span-6 bg-white rounded-2xl border border-[#c4c6d1]/50 p-6 shadow-2xs space-y-4">
@@ -1153,6 +1206,8 @@ export default function KemahasiswaanPortal({
               </div>
             </div>
           </div>
+          </>
+          )}
         </>
       )}
 

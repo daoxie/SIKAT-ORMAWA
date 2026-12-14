@@ -52,48 +52,12 @@ interface AuditEntry {
   status: 'Berhasil' | 'Nonaktif';
 }
 
-const SAMPLE_ORGS: Organization[] = [
-  { id: 1, name: 'Badan Eksekutif Mahasiswa UISI', abbreviation: 'BEM UISI', type: 'BEM', description: 'Lembaga eksekutif mahasiswa tingkat universitas', isActive: true },
-  { id: 2, name: 'Senat Mahasiswa UISI', abbreviation: 'SEMA UISI', type: 'SEMA', description: 'Lembaga legislatif mahasiswa tingkat universitas', isActive: true },
-  { id: 3, name: 'Himpunan Mahasiswa Informatika', abbreviation: 'HIMAFORKA', type: 'HIMPUNAN', description: 'Himpunan mahasiswa program studi Informatika', isActive: true },
-  { id: 4, name: 'UKM Desain Grafis & Multimedia', abbreviation: 'UKM DIGMA', type: 'UKM', description: 'Unit kegiatan mahasiswa bidang desain & kreatif', isActive: true },
-  { id: 5, name: 'UKM Olahraga UISI', abbreviation: 'UKM OLAHRAGA', type: 'UKM', description: 'Unit kegiatan mahasiswa bidang olahraga & futsal', isActive: true },
-];
-
-const SAMPLE_USERS: AdminUserRow[] = [
-  { id: 1, name: 'Ahmad Rizal, S.Kom.', email: 'ahmad.rizal@uisi.ac.id', isActive: true, assignmentId: 1, role: 'super_admin', organizationId: null },
-  { id: 2, name: 'Dina Wahyuni, M.Psi.', email: 'dina.wahyuni@uisi.ac.id', isActive: true, assignmentId: 2, role: 'pic_ormawa', organizationId: 1 },
-  { id: 3, name: 'Muhammad Fajar', email: 'fajar.himaforka@student.uisi.ac.id', isActive: true, assignmentId: 3, role: 'admin_ormawa', organizationId: 3 },
-  { id: 4, name: 'Nadia Putri Lestari', email: 'nadia.digma@student.uisi.ac.id', isActive: true, assignmentId: 4, role: 'admin_ormawa', organizationId: 4 },
-  { id: 5, name: 'Raka Aditya Pratama', email: 'raka.bem@student.uisi.ac.id', isActive: true, assignmentId: 5, role: 'admin_ormawa', organizationId: 1 },
-  { id: 6, name: 'Budi Santoso', email: 'budi.santoso20@student.uisi.ac.id', isActive: false, assignmentId: 6, role: 'mahasiswa', organizationId: null },
-];
-
-const SAMPLE_PROGRAMS: StudyProgram[] = [
-  { id: 1, name: 'Informatika' },
-  { id: 2, name: 'Sistem Informasi' },
-  { id: 3, name: 'Manajemen' },
-  { id: 4, name: 'Teknik Kimia' },
-];
-
-const SAMPLE_STUDENTS: StudentRecord[] = [
-  { id: 1, email: 'rizky.if23@student.uisi.ac.id', studyProgramId: 1, studyProgram: 'Informatika', enrollmentYear: 2023, userId: 3 },
-  { id: 2, email: 'aisyah.si24@student.uisi.ac.id', studyProgramId: 2, studyProgram: 'Sistem Informasi', enrollmentYear: 2024, userId: null },
-  { id: 3, email: 'dimas.mnj23@student.uisi.ac.id', studyProgramId: 3, studyProgram: 'Manajemen', enrollmentYear: 2023, userId: null },
-];
-
-const INITIAL_AUDIT: AuditEntry[] = [
-  { id: 1, actor: 'Super Admin', activity: 'Admin baru ditambahkan untuk HIMAFORKA', category: 'Manajemen Pengguna', reason: 'SK Kepengurusan HIMAFORKA 2025', timestamp: '22 Apr 2025, 09:45 WIB', status: 'Berhasil' },
-  { id: 2, actor: 'Kemahasiswaan', activity: 'Data organisasi UKM DIGMA diperbarui', category: 'Manajemen Ormawa', reason: 'Pembaruan struktur pengurus baru', timestamp: '22 Apr 2025, 08:30 WIB', status: 'Berhasil' },
-  { id: 3, actor: 'Super Admin', activity: 'Hak akses pengguna diubah menjadi Admin Ormawa', category: 'Hak Akses & Role', reason: 'Penunjukan resmi ketua panitia', timestamp: '21 Apr 2025, 16:15 WIB', status: 'Berhasil' },
-  { id: 4, actor: 'Super Admin', activity: 'Akun pengguna dinonaktifkan (alumni)', category: 'Keamanan Akun', reason: 'Mahasiswa telah lulus yudisium', timestamp: '21 Apr 2025, 14:10 WIB', status: 'Nonaktif' },
-];
-
 function formatRoleBadge(role: string | null) {
   if (role === 'super_admin') return { label: 'Super Admin', cls: 'bg-[#e5eeff] text-[#002552]' };
   if (role === 'pic_ormawa') return { label: 'Kemahasiswaan', cls: 'bg-[#d7e3ff] text-[#005faf]' };
   if (role === 'admin_ormawa') return { label: 'Admin Ormawa', cls: 'bg-[#eff4ff] text-[#005faf]' };
-  return { label: 'Mahasiswa', cls: 'bg-slate-100 text-[#43474f]' };
+  if (role === 'mahasiswa') return { label: 'Mahasiswa', cls: 'bg-slate-100 text-[#43474f]' };
+  return { label: 'Belum ada role aktif', cls: 'bg-slate-100 text-[#43474f]' };
 }
 
 function getInitials(name: string) {
@@ -116,12 +80,14 @@ export default function SuperAdminPortal({
 }: SuperAdminPortalProps) {
   const { pathname } = useLocation();
 
-  const [organizations, setOrganizations] = useState<Organization[]>(SAMPLE_ORGS);
-  const [users, setUsers] = useState<AdminUserRow[]>(SAMPLE_USERS);
-  const [programs, setPrograms] = useState<StudyProgram[]>(SAMPLE_PROGRAMS);
-  const [students, setStudents] = useState<StudentRecord[]>(SAMPLE_STUDENTS);
-  const [auditLogs, setAuditLogs] = useState<AuditEntry[]>(INITIAL_AUDIT);
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [users, setUsers] = useState<AdminUserRow[]>([]);
+  const [programs, setPrograms] = useState<StudyProgram[]>([]);
+  const [students, setStudents] = useState<StudentRecord[]>([]);
+  const [auditLogs] = useState<AuditEntry[]>([]);
   const [apiConnected, setApiConnected] = useState(false);
+  const [organizationsApiConnected, setOrganizationsApiConnected] = useState(false);
+  const [apiConnectionError, setApiConnectionError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Filters
@@ -140,7 +106,7 @@ export default function SuperAdminPortal({
     email: '',
     password: '',
     role: 'admin_ormawa' as 'admin_ormawa' | 'pic_ormawa',
-    organizationId: 1,
+    organizationId: 1 as number | null,
     reason: '',
   });
 
@@ -164,46 +130,63 @@ export default function SuperAdminPortal({
   const [assignRoleForm, setAssignRoleForm] = useState({
     userId: 1,
     role: 'admin_ormawa' as 'admin_ormawa' | 'pic_ormawa',
-    organizationId: 1,
+    organizationId: 1 as number | null,
     reason: '',
   });
 
   const loadBackendData = useCallback(async () => {
-    try {
-      const [orgRes, usrRes, progRes, stdRes] = await Promise.all([
-        adminApi.listOrganizations(),
-        adminApi.listUsers(),
-        adminApi.listStudyPrograms(),
-        adminApi.listStudents(1),
-      ]);
-      setOrganizations(orgRes.organizations);
-      setUsers(usrRes.users);
-      setPrograms(progRes.studyPrograms);
-      setStudents(stdRes.students);
-      setApiConnected(true);
-    } catch {
-      setApiConnected(false);
+    const results = await Promise.allSettled([
+      adminApi.listOrganizations(),
+      adminApi.listUsers(),
+      adminApi.listStudyPrograms(),
+      adminApi.listStudents(1),
+    ]);
+    const [orgRes, usrRes, progRes, stdRes] = results;
+    if (orgRes.status === 'fulfilled') {
+      setOrganizations(orgRes.value.organizations);
+      setOrganizationsApiConnected(true);
+      setApiConnectionError(null);
+    } else {
+      setOrganizations([]);
+      setOrganizationsApiConnected(false);
+      const error = orgRes.reason;
+      setApiConnectionError(error instanceof ApiError
+        ? `HTTP ${error.status}: ${error.message}`
+        : error instanceof Error ? error.message : 'API Super Admin tidak dapat dihubungi.');
     }
+    setUsers(usrRes.status === 'fulfilled' ? usrRes.value.users : []);
+    setPrograms(progRes.status === 'fulfilled' ? progRes.value.studyPrograms : []);
+    setStudents(stdRes.status === 'fulfilled' ? stdRes.value.students : []);
+    setApiConnected(orgRes.status === 'fulfilled');
   }, []);
 
   useEffect(() => {
     let active = true;
-    void Promise.all([
+    void Promise.allSettled([
       adminApi.listOrganizations(),
       adminApi.listUsers(),
       adminApi.listStudyPrograms(),
       adminApi.listStudents(1),
     ])
-      .then(([orgRes, usrRes, progRes, stdRes]) => {
+      .then((results) => {
         if (!active) return;
-        setOrganizations(orgRes.organizations);
-        setUsers(usrRes.users);
-        setPrograms(progRes.studyPrograms);
-        setStudents(stdRes.students);
-        setApiConnected(true);
-      })
-      .catch(() => {
-        if (active) setApiConnected(false);
+        const [orgRes, usrRes, progRes, stdRes] = results;
+        if (orgRes.status === 'fulfilled') {
+          setOrganizations(orgRes.value.organizations);
+          setOrganizationsApiConnected(true);
+          setApiConnectionError(null);
+        } else {
+          setOrganizations([]);
+          setOrganizationsApiConnected(false);
+          const error = orgRes.reason;
+          setApiConnectionError(error instanceof ApiError
+            ? `HTTP ${error.status}: ${error.message}`
+            : error instanceof Error ? error.message : 'API Super Admin tidak dapat dihubungi.');
+        }
+        setUsers(usrRes.status === 'fulfilled' ? usrRes.value.users : []);
+        setPrograms(progRes.status === 'fulfilled' ? progRes.value.studyPrograms : []);
+        setStudents(stdRes.status === 'fulfilled' ? stdRes.value.students : []);
+        setApiConnected(orgRes.status === 'fulfilled');
       });
     return () => {
       active = false;
@@ -241,44 +224,15 @@ export default function SuperAdminPortal({
   const inactiveUsersCount = uniqueUsers.length - activeUsersCount;
   const adminOrmawaCount = users.filter((u) => u.role === 'admin_ormawa').length;
 
-  const appendAudit = (activity: string, category: string, reason: string, status: 'Berhasil' | 'Nonaktif' = 'Berhasil') => {
-    setAuditLogs((prev) => [
-      {
-        id: Date.now(),
-        actor: user?.name ?? 'Super Admin',
-        activity,
-        category,
-        reason,
-        timestamp: 'Baru saja (WIB)',
-        status,
-      },
-      ...prev,
-    ]);
-  };
-
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
     try {
-      if (apiConnected) {
-        await adminApi.createUser(newUserForm);
-        await loadBackendData();
-      } else {
-        const nextId = Math.max(0, ...users.map((u) => u.id)) + 1;
-        setUsers((prev) => [
-          {
-            id: nextId,
-            name: newUserForm.name,
-            email: newUserForm.email,
-            isActive: true,
-            assignmentId: nextId + 100,
-            role: newUserForm.role,
-            organizationId: newUserForm.organizationId,
-          },
-          ...prev,
-        ]);
-      }
-      appendAudit(`Akun ${newUserForm.name} (${newUserForm.role}) ditambahkan`, 'Manajemen Pengguna', newUserForm.reason);
+      await adminApi.createUser({
+        ...newUserForm,
+        organizationId: newUserForm.role === 'pic_ormawa' ? null : newUserForm.organizationId,
+      });
+      await loadBackendData();
       setShowAddUserModal(false);
       setNewUserForm({ name: '', email: '', password: '', role: 'admin_ormawa', organizationId: organizations[0]?.id ?? 1, reason: '' });
       setFeedback({ type: 'ok', text: 'Akun pengguna dan penetapan peran berhasil disimpan.' });
@@ -296,18 +250,8 @@ export default function SuperAdminPortal({
     setFeedback(null);
     try {
       const nextStatus = !row.isActive;
-      if (apiConnected) {
-        await adminApi.setUserStatus(row.id, nextStatus, reason.trim());
-        await loadBackendData();
-      } else {
-        setUsers((prev) => prev.map((u) => (u.id === row.id ? { ...u, isActive: nextStatus } : u)));
-      }
-      appendAudit(
-        `Status akun ${row.name} diubah menjadi ${nextStatus ? 'Aktif' : 'Nonaktif'}`,
-        'Keamanan Akun',
-        reason.trim(),
-        nextStatus ? 'Berhasil' : 'Nonaktif',
-      );
+      await adminApi.setUserStatus(row.id, nextStatus, reason.trim());
+      await loadBackendData();
       setFeedback({ type: 'ok', text: `Status akun ${row.name} berhasil diperbarui.` });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Gagal mengubah status akun.' });
@@ -317,30 +261,21 @@ export default function SuperAdminPortal({
   const handleCreateOrg = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
+    if (!organizationsApiConnected) {
+      setFeedback({
+        type: 'err',
+        text: 'Organisasi belum disimpan. API organisasi belum tersambung atau akun ini tidak memiliki akses Super Admin. Pastikan status API aktif, lalu coba lagi.',
+      });
+      return;
+    }
     try {
-      if (apiConnected) {
-        await adminApi.createOrganization({
-          name: newOrgForm.name,
-          type: newOrgForm.type,
-          abbreviation: newOrgForm.abbreviation || null,
-          description: newOrgForm.description || null,
-        });
-        await loadBackendData();
-      } else {
-        const nextId = Math.max(0, ...organizations.map((o) => o.id)) + 1;
-        setOrganizations((prev) => [
-          ...prev,
-          {
-            id: nextId,
-            name: newOrgForm.name,
-            abbreviation: newOrgForm.abbreviation || null,
-            type: newOrgForm.type,
-            description: newOrgForm.description || null,
-            isActive: true,
-          },
-        ]);
-      }
-      appendAudit(`Organisasi ${newOrgForm.name} ditambahkan`, 'Manajemen Ormawa', 'Pendaftaran Ormawa resmi UISI');
+      await adminApi.createOrganization({
+        name: newOrgForm.name,
+        type: newOrgForm.type,
+        abbreviation: newOrgForm.abbreviation || null,
+        description: newOrgForm.description || null,
+      });
+      await loadBackendData();
       setShowAddOrgModal(false);
       setNewOrgForm({ name: '', abbreviation: '', type: 'UKM', description: '' });
       setFeedback({ type: 'ok', text: 'Data organisasi mahasiswa berhasil ditambahkan.' });
@@ -356,15 +291,17 @@ export default function SuperAdminPortal({
     );
     if (!reason?.trim()) return;
     setFeedback(null);
+    if (!organizationsApiConnected) {
+      setFeedback({
+        type: 'err',
+        text: 'Status organisasi belum diubah. API organisasi belum tersambung atau akun ini tidak memiliki akses Super Admin.',
+      });
+      return;
+    }
     try {
       const nextStatus = !org.isActive;
-      if (apiConnected) {
-        await adminApi.setOrganizationStatus(org.id, nextStatus, reason.trim());
-        await loadBackendData();
-      } else {
-        setOrganizations((prev) => prev.map((o) => (o.id === org.id ? { ...o, isActive: nextStatus } : o)));
-      }
-      appendAudit(`Status organisasi ${org.name} -> ${nextStatus ? 'Aktif' : 'Nonaktif'}`, 'Manajemen Ormawa', reason.trim(), nextStatus ? 'Berhasil' : 'Nonaktif');
+      await adminApi.setOrganizationStatus(org.id, nextStatus, reason.trim());
+      await loadBackendData();
       setFeedback({ type: 'ok', text: `Status organisasi ${org.name} diperbarui.` });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Gagal mengubah status organisasi.' });
@@ -375,28 +312,12 @@ export default function SuperAdminPortal({
     e.preventDefault();
     setFeedback(null);
     try {
-      if (apiConnected) {
-        await adminApi.assignRole(assignRoleForm.userId, {
-          role: assignRoleForm.role,
-          organizationId: assignRoleForm.organizationId,
-          reason: assignRoleForm.reason,
-        });
-        await loadBackendData();
-      } else {
-        const targetUser = uniqueUsers.find((u) => u.id === Number(assignRoleForm.userId));
-        if (targetUser) {
-          setUsers((prev) => [
-            ...prev,
-            {
-              ...targetUser,
-              assignmentId: Date.now(),
-              role: assignRoleForm.role,
-              organizationId: assignRoleForm.organizationId,
-            },
-          ]);
-        }
-      }
-      appendAudit(`Penetapan role ${assignRoleForm.role} berhasil`, 'Hak Akses & Role', assignRoleForm.reason);
+      await adminApi.assignRole(assignRoleForm.userId, {
+        role: assignRoleForm.role,
+        organizationId: assignRoleForm.role === 'pic_ormawa' ? null : assignRoleForm.organizationId,
+        reason: assignRoleForm.reason,
+      });
+      await loadBackendData();
       setShowAssignRoleModal(false);
       setFeedback({ type: 'ok', text: 'Penetapan hak akses peran berhasil disimpan.' });
     } catch (err) {
@@ -410,13 +331,8 @@ export default function SuperAdminPortal({
     if (!reason?.trim()) return;
     setFeedback(null);
     try {
-      if (apiConnected) {
-        await adminApi.revokeRole(row.assignmentId, reason.trim());
-        await loadBackendData();
-      } else {
-        setUsers((prev) => prev.filter((u) => u.assignmentId !== row.assignmentId));
-      }
-      appendAudit(`Pencabutan peran ${row.role} dari ${row.name}`, 'Hak Akses & Role', reason.trim(), 'Nonaktif');
+      await adminApi.revokeRole(row.assignmentId, reason.trim());
+      await loadBackendData();
       setFeedback({ type: 'ok', text: 'Peran organisasi berhasil dicabut.' });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Gagal mencabut peran.' });
@@ -427,23 +343,8 @@ export default function SuperAdminPortal({
     e.preventDefault();
     setFeedback(null);
     try {
-      if (apiConnected) {
-        await adminApi.createStudent(newStudentForm);
-        await loadBackendData();
-      } else {
-        const prog = programs.find((p) => p.id === Number(newStudentForm.studyProgramId));
-        setStudents((prev) => [
-          ...prev,
-          {
-            id: Date.now(),
-            email: newStudentForm.email,
-            studyProgramId: Number(newStudentForm.studyProgramId),
-            studyProgram: prog?.name ?? 'Informatika',
-            enrollmentYear: Number(newStudentForm.enrollmentYear),
-            userId: null,
-          },
-        ]);
-      }
+      await adminApi.createStudent(newStudentForm);
+      await loadBackendData();
       setShowAddStudentModal(false);
       setNewStudentForm({ email: '', studyProgramId: programs[0]?.id ?? 1, enrollmentYear: 2024 });
       setFeedback({ type: 'ok', text: 'Data induk mahasiswa berhasil ditambahkan.' });
@@ -462,17 +363,12 @@ export default function SuperAdminPortal({
     }
     setFeedback(null);
     try {
-      if (apiConnected) {
-        await adminApi.activateStudentAccount(student.id, {
-          name: name.trim(),
-          password,
-          reason: 'Aktivasi akun mahasiswa terdaftar oleh Super Admin',
-        });
-        await loadBackendData();
-      } else {
-        setStudents((prev) => prev.map((s) => (s.id === student.id ? { ...s, userId: Date.now() } : s)));
-      }
-      appendAudit(`Aktivasi akun mahasiswa ${student.email}`, 'Manajemen Pengguna', 'Aktivasi akun mahasiswa');
+      await adminApi.activateStudentAccount(student.id, {
+        name: name.trim(),
+        password,
+        reason: 'Aktivasi akun mahasiswa terdaftar oleh Super Admin',
+      });
+      await loadBackendData();
       setFeedback({ type: 'ok', text: `Akun mahasiswa ${student.email} berhasil diaktifkan.` });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Gagal mengaktifkan akun mahasiswa.' });
@@ -483,12 +379,8 @@ export default function SuperAdminPortal({
     e.preventDefault();
     if (!newProgramName.trim()) return;
     try {
-      if (apiConnected) {
-        await adminApi.createStudyProgram(newProgramName.trim());
-        await loadBackendData();
-      } else {
-        setPrograms((prev) => [...prev, { id: Date.now(), name: newProgramName.trim() }]);
-      }
+      await adminApi.createStudyProgram(newProgramName.trim());
+      await loadBackendData();
       setNewProgramName('');
       setFeedback({ type: 'ok', text: 'Program studi baru berhasil ditambahkan.' });
     } catch (err) {
@@ -556,14 +448,20 @@ export default function SuperAdminPortal({
       headerExtra={
         <span
           className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold ${
-            apiConnected ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+            organizationsApiConnected ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-800'
           }`}
+          title={apiConnectionError ?? 'API organisasi dan database terhubung.'}
         >
-          <span className={`w-1.5 h-1.5 rounded-full ${apiConnected ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-          {apiConnected ? 'Terhubung API /api/admin' : 'Mode Pratinjau UI'}
+          <span className={`w-1.5 h-1.5 rounded-full ${organizationsApiConnected ? 'bg-emerald-500' : 'bg-red-500'}`} />
+          {organizationsApiConnected ? 'API & database terhubung' : 'API Super Admin gagal'}
         </span>
       }
     >
+      {!organizationsApiConnected && (
+        <div role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+          Data Super Admin belum dimuat dan perubahan tidak akan disimpan. Penyebab: {apiConnectionError ?? 'menunggu respons API'}
+        </div>
+      )}
       {feedback && (
         <div
           role="alert"
@@ -597,7 +495,7 @@ export default function SuperAdminPortal({
               <div>
                 <div className="text-[12.5px] text-[#43474f] font-medium">Total Pengguna</div>
                 <div className="font-heading font-extrabold text-[28px] text-[#0b1c30]">
-                  {apiConnected ? uniqueUsers.length : '2.845'}
+                  {apiConnected ? uniqueUsers.length : '—'}
                 </div>
                 <div className="text-[11.5px] text-[#747780]">Mahasiswa, Admin &amp; Kemahasiswaan</div>
               </div>
@@ -609,13 +507,13 @@ export default function SuperAdminPortal({
                   <Building2 className="w-5 h-5" />
                 </div>
                 <span className="px-2.5 py-1 rounded-full bg-[#eff4ff] text-[#005faf] text-[11px] font-bold">
-                  Aktif 100%
+                  Aktif {organizations.filter((org) => org.isActive).length}
                 </span>
               </div>
               <div>
                 <div className="text-[12.5px] text-[#43474f] font-medium">Total Organisasi Mahasiswa</div>
                 <div className="font-heading font-extrabold text-[28px] text-[#0b1c30]">
-                  {apiConnected ? organizations.length : '28'}
+                  {organizationsApiConnected ? organizations.length : '—'}
                 </div>
                 <div className="text-[11.5px] text-[#747780]">BEM, SEMA, Himpunan &amp; UKM</div>
               </div>
@@ -627,13 +525,13 @@ export default function SuperAdminPortal({
                   <ShieldCheck className="w-5 h-5" />
                 </div>
                 <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
-                  +{adminOrmawaCount} admin aktif
+                  {apiConnected ? `${adminOrmawaCount} admin aktif` : 'Data belum termuat'}
                 </span>
               </div>
               <div>
                 <div className="text-[12.5px] text-[#43474f] font-medium">Total Admin Ormawa</div>
                 <div className="font-heading font-extrabold text-[28px] text-[#0b1c30]">
-                  {apiConnected ? adminOrmawaCount : '56'}
+                  {apiConnected ? adminOrmawaCount : '—'}
                 </div>
                 <div className="text-[11.5px] text-[#747780]">Pengurus aktif terverifikasi</div>
               </div>
@@ -650,8 +548,8 @@ export default function SuperAdminPortal({
               </div>
               <div>
                 <div className="text-[12.5px] text-[#43474f] font-medium">Total Kegiatan Terdaftar</div>
-                <div className="font-heading font-extrabold text-[28px] text-[#0b1c30]">142</div>
-                <div className="text-[11.5px] text-[#747780]">Kegiatan terpublikasi di sistem</div>
+                <div className="font-heading font-extrabold text-[28px] text-[#0b1c30]">—</div>
+                <div className="text-[11.5px] text-[#747780]">Statistik kegiatan belum dihubungkan ke API.</div>
               </div>
             </div>
           </div>
@@ -674,62 +572,8 @@ export default function SuperAdminPortal({
                 </span>
               </div>
 
-              <div className="pt-2">
-                <svg viewBox="0 0 640 220" className="w-full h-52">
-                  <defs>
-                    <linearGradient id="saArea" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#005faf" stopOpacity="0.22" />
-                      <stop offset="100%" stopColor="#005faf" stopOpacity="0.0" />
-                    </linearGradient>
-                  </defs>
-                  {[40, 85, 130, 175].map((y, idx) => (
-                    <g key={y}>
-                      <line x1="55" y1={y} x2="610" y2={y} stroke="#eef2f8" strokeWidth="1" />
-                      <text x="10" y={y + 4} fontSize="11" fill="#747780">
-                        {['3.000', '2.500', '2.000', '1.500'][idx]}
-                      </text>
-                    </g>
-                  ))}
-                  <path
-                    d="M 80 155 L 180 135 L 280 118 L 380 86 L 480 65 L 580 42 L 580 185 L 80 185 Z"
-                    fill="url(#saArea)"
-                  />
-                  <path
-                    d="M 80 155 L 180 135 L 280 118 L 380 86 L 480 65 L 580 42"
-                    fill="none"
-                    stroke="#005faf"
-                    strokeWidth="3"
-                  />
-                  {[
-                    [80, 155, 'Nov 2024'],
-                    [180, 135, 'Des 2024'],
-                    [280, 118, 'Jan 2025'],
-                    [380, 86, 'Feb 2025'],
-                    [480, 65, 'Mar 2025'],
-                    [580, 42, 'Apr 2025'],
-                  ].map(([cx, cy, label], idx) => (
-                    <g key={String(label)}>
-                      <circle
-                        cx={Number(cx)}
-                        cy={Number(cy)}
-                        r="5"
-                        fill={idx === 5 ? '#002552' : '#ffffff'}
-                        stroke="#005faf"
-                        strokeWidth="2.5"
-                      />
-                      <text
-                        x={Number(cx)}
-                        y="206"
-                        textAnchor="middle"
-                        fontSize="11"
-                        fontWeight={idx === 5 ? '700' : '500'}
-                        fill={idx === 5 ? '#002552' : '#747780'}
-                      >
-                        {label}
-                      </text>
-                    </g>
-                  ))}
-                </svg>
+              <div className="flex h-52 items-center justify-center rounded-xl border border-dashed border-slate-200 text-center text-sm text-slate-500">
+                Grafik aktivitas belum tersedia dari API.
               </div>
             </div>
 
@@ -1756,22 +1600,25 @@ export default function SuperAdminPortal({
                   className="w-full px-3.5 py-2 rounded-xl border border-[#c4c6d1]"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className={`grid ${newUserForm.role === 'pic_ormawa' ? 'grid-cols-1' : 'grid-cols-2'} gap-3`}>
                 <div>
                   <label className="block font-semibold mb-1">Peran</label>
                   <select
                     value={newUserForm.role}
-                    onChange={(e) => setNewUserForm({ ...newUserForm, role: e.target.value as 'admin_ormawa' | 'pic_ormawa' })}
+                    onChange={(e) => {
+                      const role = e.target.value as 'admin_ormawa' | 'pic_ormawa';
+                      setNewUserForm({ ...newUserForm, role, organizationId: role === 'pic_ormawa' ? null : organizations[0]?.id ?? 1 });
+                    }}
                     className="w-full px-3 py-2 rounded-xl border border-[#c4c6d1]"
                   >
                     <option value="admin_ormawa">Admin Ormawa</option>
                     <option value="pic_ormawa">Kemahasiswaan (PIC)</option>
                   </select>
                 </div>
-                <div>
+                {newUserForm.role === 'admin_ormawa' ? <div>
                   <label className="block font-semibold mb-1">Organisasi</label>
                   <select
-                    value={newUserForm.organizationId}
+                    value={newUserForm.organizationId ?? ''}
                     onChange={(e) => setNewUserForm({ ...newUserForm, organizationId: Number(e.target.value) })}
                     className="w-full px-3 py-2 rounded-xl border border-[#c4c6d1]"
                   >
@@ -1781,7 +1628,7 @@ export default function SuperAdminPortal({
                       </option>
                     ))}
                   </select>
-                </div>
+                </div> : <p className="self-center rounded-xl bg-[#eff4ff] px-3 py-2 text-xs text-[#002552]">Kemahasiswaan menaungi seluruh organisasi. Akun ini tidak terikat pada satu organisasi.</p>}
               </div>
               <div>
                 <label className="block font-semibold mb-1">Alasan Penetapan (Audit Log)</label>
@@ -1951,17 +1798,20 @@ export default function SuperAdminPortal({
                   <label className="block font-semibold mb-1">Peran</label>
                   <select
                     value={assignRoleForm.role}
-                    onChange={(e) => setAssignRoleForm({ ...assignRoleForm, role: e.target.value as 'admin_ormawa' | 'pic_ormawa' })}
+                    onChange={(e) => {
+                      const role = e.target.value as 'admin_ormawa' | 'pic_ormawa';
+                      setAssignRoleForm({ ...assignRoleForm, role, organizationId: role === 'pic_ormawa' ? null : organizations[0]?.id ?? 1 });
+                    }}
                     className="w-full px-3 py-2 rounded-xl border border-[#c4c6d1]"
                   >
                     <option value="admin_ormawa">Admin Ormawa</option>
                     <option value="pic_ormawa">Kemahasiswaan (PIC)</option>
                   </select>
                 </div>
-                <div>
+                {assignRoleForm.role === 'admin_ormawa' ? <div>
                   <label className="block font-semibold mb-1">Organisasi</label>
                   <select
-                    value={assignRoleForm.organizationId}
+                    value={assignRoleForm.organizationId ?? ''}
                     onChange={(e) => setAssignRoleForm({ ...assignRoleForm, organizationId: Number(e.target.value) })}
                     className="w-full px-3 py-2 rounded-xl border border-[#c4c6d1]"
                   >
@@ -1971,7 +1821,7 @@ export default function SuperAdminPortal({
                       </option>
                     ))}
                   </select>
-                </div>
+                </div> : <p className="self-center rounded-xl bg-[#eff4ff] px-3 py-2 text-xs text-[#002552]">Kemahasiswaan menaungi seluruh organisasi. Role ini tidak terikat pada satu organisasi.</p>}
               </div>
               <div>
                 <label className="block font-semibold mb-1">Alasan Penetapan</label>

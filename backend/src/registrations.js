@@ -40,6 +40,11 @@ router.get('/me/registrations', requireAuth, async (request, response) => {
 router.post('/events/:eventId/registrations', requireAuth, async (request, response) => {
   const eventId = positiveId(request.params.eventId);
   if (!eventId) return response.status(400).json({ error: 'ID kegiatan tidak valid.' });
+  const requestedTicketTypeId = request.body?.ticketTypeId == null
+    ? null : positiveId(request.body.ticketTypeId);
+  if (request.body?.ticketTypeId != null && !requestedTicketTypeId) {
+    return response.status(400).json({ error: 'Jenis tiket tidak valid.' });
+  }
 
   const student = await getStudentForUser(request.auth.id);
   if (!student) return response.status(403).json({ error: 'Fitur ini hanya untuk akun mahasiswa terdaftar.' });
@@ -102,22 +107,29 @@ router.post('/events/:eventId/registrations', requireAuth, async (request, respo
       return response.status(409).json({ error: 'Kuota kegiatan sudah penuh.' });
     }
 
-    let [ticketTypes] = await connection.execute(
-      `SELECT id, price, quota FROM ticket_types
-       WHERE event_id = ? AND is_active = 1 ORDER BY id LIMIT 1 FOR UPDATE`,
-      [eventId],
-    );
-    const hasConfiguredTickets = ticketTypes.length > 0;
-    [ticketTypes] = await connection.execute(
-      `SELECT id, price, quota FROM ticket_types
-       WHERE event_id = ? AND is_active = 1 AND price = 0
-       ORDER BY id LIMIT 1 FOR UPDATE`,
-      [eventId],
-    );
-    if (!ticketTypes.length) {
-      if (hasConfiguredTickets) {
+    let ticketTypes;
+    if (requestedTicketTypeId) {
+      [ticketTypes] = await connection.execute(
+        `SELECT id, price, quota FROM ticket_types
+         WHERE id = ? AND event_id = ? AND is_active = 1 FOR UPDATE`,
+        [requestedTicketTypeId, eventId],
+      );
+    } else {
+      [ticketTypes] = await connection.execute(
+        `SELECT id, price, quota FROM ticket_types
+         WHERE event_id = ? AND is_active = 1 AND price = 0
+         ORDER BY id LIMIT 1 FOR UPDATE`,
+        [eventId],
+      );
+    }
+    if (!ticketTypes.length && !requestedTicketTypeId) {
+      const [[{ activeCount }]] = await connection.execute(
+        'SELECT COUNT(*) AS activeCount FROM ticket_types WHERE event_id = ? AND is_active = 1',
+        [eventId],
+      );
+      if (Number(activeCount)) {
         await connection.rollback();
-        return response.status(409).json({ error: 'Kegiatan ini menggunakan tiket berbayar yang belum didukung pendaftaran online.' });
+        return response.status(409).json({ error: 'Pilih salah satu jenis tiket kegiatan.' });
       }
       const [createdTicket] = await connection.execute(
         `INSERT INTO ticket_types (event_id, name, price, quota)
@@ -125,6 +137,10 @@ router.post('/events/:eventId/registrations', requireAuth, async (request, respo
         [eventId, event.quota],
       );
       ticketTypes = [{ id: createdTicket.insertId, price: 0, quota: event.quota }];
+    }
+    if (!ticketTypes.length) {
+      await connection.rollback();
+      return response.status(404).json({ error: 'Jenis tiket tidak ditemukan atau sudah tidak aktif.' });
     }
     const ticketType = ticketTypes[0];
     if (ticketType.quota !== null) {
@@ -139,13 +155,14 @@ router.post('/events/:eventId/registrations', requireAuth, async (request, respo
       }
     }
 
-    const ticketCode = `SKT-${randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase()}`;
-    const qrToken = randomUUID();
+    const isPaid = Number(ticketType.price) > 0;
+    const ticketCode = isPaid ? null : `SKT-${randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase()}`;
+    const qrToken = isPaid ? null : randomUUID();
     const [created] = await connection.execute(
       `INSERT INTO registrations
         (event_id, student_id, ticket_type_id, ticket_code, qr_token, price_snapshot, status)
-       VALUES (?, ?, ?, ?, ?, ?, 'registered')`,
-      [eventId, student.id, ticketType.id, ticketCode, qrToken, ticketType.price],
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [eventId, student.id, ticketType.id, ticketCode, qrToken, ticketType.price, isPaid ? 'pending' : 'registered'],
     );
     await connection.commit();
     return response.status(201).json({
@@ -153,8 +170,9 @@ router.post('/events/:eventId/registrations', requireAuth, async (request, respo
         id: created.insertId,
         eventId,
         ticketCode,
-        status: 'registered',
+        status: isPaid ? 'pending_payment' : 'registered',
         price: Number(ticketType.price),
+        paymentRequired: isPaid,
       },
     });
   } catch (error) {

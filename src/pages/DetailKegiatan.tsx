@@ -26,7 +26,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { EVENTS, type EventItem, formatWibTimeRange, mapApiEventToItem } from '../data/events';
-import { type EventSessionItem, publicEventsApi } from '../api/client';
+import { type EventSessionItem, type TicketType, publicEventsApi } from '../api/client';
 import type { AuthUser } from '../components/AuthModal';
 import avatarImg from '../assets/images/avatar.png';
 
@@ -39,26 +39,60 @@ export default function DetailKegiatan({ user, onOpenLogin }: DetailKegiatanProp
   const { id } = useParams<{ id: string }>();
   const [apiDetail, setApiDetail] = useState<{
     item: EventItem;
+    event: {
+      description: string;
+      facilities: string | null;
+      contactName: string | null;
+      contactPhone: string | null;
+      contactEmail: string | null;
+    };
     requirements: string | null;
     sessions: EventSessionItem[];
+    ticketTypes: TicketType[];
   } | null>(null);
+  const [apiLoadError, setApiLoadError] = useState(false);
+  const numericRouteId = Number(id);
+  const isApiRoute = Number.isSafeInteger(numericRouteId) && numericRouteId > 0;
+  const [selectedTicketTypeId, setSelectedTicketTypeId] = useState<number | null>(null);
+  const [paymentRegistrationId, setPaymentRegistrationId] = useState<number | null>(null);
+  const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
+  const [paymentProofSent, setPaymentProofSent] = useState(false);
 
   useEffect(() => {
+    setPaymentRegistrationId(null);
+    setPaymentProofFile(null);
+    setPaymentProofSent(false);
+    setRegistrationMessage('');
     const numericId = Number(id);
     if (!Number.isSafeInteger(numericId) || numericId < 1) return;
+    setApiDetail(null);
+    setApiLoadError(false);
     let cancelled = false;
     void publicEventsApi
       .getEventDetail(numericId)
-      .then((res) => {
+      .then(async (res) => {
+        const { ticketTypes } = await publicEventsApi.listPublicTicketTypes(numericId)
+          .catch(() => ({ ticketTypes: [] as TicketType[] }));
         if (!cancelled) {
           setApiDetail({
             item: mapApiEventToItem(res.event),
+            event: {
+              description: res.event.description,
+              facilities: res.event.facilities,
+              contactName: res.event.contactName,
+              contactPhone: res.event.contactPhone,
+              contactEmail: res.event.contactEmail,
+            },
             requirements: res.event.requirements,
             sessions: res.sessions,
+            ticketTypes,
           });
+          setSelectedTicketTypeId(ticketTypes[0]?.id ?? null);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setApiLoadError(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -85,10 +119,60 @@ export default function DetailKegiatan({ user, onOpenLogin }: DetailKegiatanProp
     setRegistrationBusy(true);
     setRegistrationMessage('');
     try {
-      const result = await publicEventsApi.registerForEvent(Number(activeApiDetail.item.id));
-      setRegistrationMessage(`Pendaftaran berhasil. Kode tiket: ${result.registration.ticketCode}`);
+      const result = await publicEventsApi.registerForEvent(
+        Number(activeApiDetail.item.id), selectedTicketTypeId ?? undefined,
+      );
+      if (result.registration.paymentRequired) {
+        setPaymentRegistrationId(result.registration.id);
+        setPaymentProofSent(false);
+        setRegistrationMessage(`Pendaftaran dicatat. Silakan unggah bukti pembayaran sebesar Rp ${result.registration.price.toLocaleString('id-ID')}.`);
+      } else {
+        setRegistrationMessage(`Pendaftaran berhasil. Kode tiket: ${result.registration.ticketCode}`);
+      }
     } catch (error) {
       setRegistrationMessage(error instanceof Error ? error.message : 'Pendaftaran gagal. Coba lagi.');
+    } finally {
+      setRegistrationBusy(false);
+    }
+  };
+
+  const uploadPaymentProof = async () => {
+    if (!paymentRegistrationId || !paymentProofFile) return;
+    setRegistrationBusy(true);
+    setRegistrationMessage('');
+    try {
+      await publicEventsApi.uploadPaymentProof(paymentRegistrationId, paymentProofFile);
+      setRegistrationMessage('Bukti pembayaran terkirim dan menunggu verifikasi Admin Ormawa.');
+      setPaymentProofFile(null);
+      setPaymentProofSent(true);
+    } catch (error) {
+      setRegistrationMessage(error instanceof Error ? error.message : 'Gagal mengunggah bukti pembayaran.');
+    } finally {
+      setRegistrationBusy(false);
+    }
+  };
+
+  const refreshPaymentStatus = async () => {
+    if (!paymentRegistrationId) return;
+    setRegistrationBusy(true);
+    try {
+      const { payments } = await publicEventsApi.listMyRegistrationPayments(paymentRegistrationId);
+      const latest = payments[0];
+      if (!latest) {
+        setPaymentProofSent(false);
+        setRegistrationMessage('Belum ada bukti pembayaran. Silakan unggah bukti transfer.');
+      } else if (latest.status === 'confirmed') {
+        setPaymentProofSent(true);
+        setRegistrationMessage('Pembayaran dikonfirmasi. Tiket Anda sudah aktif.');
+      } else if (latest.status === 'rejected') {
+        setPaymentProofSent(false);
+        setRegistrationMessage(`Bukti ditolak${latest.notes ? `: ${latest.notes}` : '.'} Silakan unggah bukti baru.`);
+      } else {
+        setPaymentProofSent(true);
+        setRegistrationMessage('Bukti pembayaran masih menunggu verifikasi Admin Ormawa.');
+      }
+    } catch (error) {
+      setRegistrationMessage(error instanceof Error ? error.message : 'Gagal memeriksa status pembayaran.');
     } finally {
       setRegistrationBusy(false);
     }
@@ -103,6 +187,24 @@ export default function DetailKegiatan({ user, onOpenLogin }: DetailKegiatanProp
   };
 
   const pct = Math.min(100, Math.round((event.quotaCurrent / event.quotaMax) * 100));
+
+  if (isApiRoute && !activeApiDetail) {
+    return (
+      <main className="min-h-screen bg-[#f8f9ff] px-6 py-20 text-center">
+        <h1 className="font-heading text-2xl font-bold text-[#002552]">
+          {apiLoadError ? 'Detail kegiatan gagal dimuat' : 'Memuat detail kegiatan…'}
+        </h1>
+        <p className="mt-3 text-[#43474f]">
+          {apiLoadError
+            ? 'Periksa koneksi server, atau kegiatan ini belum tersedia untuk publik.'
+            : 'Mohon tunggu sebentar.'}
+        </p>
+        <Link to="/jelajahi" className="mt-6 inline-block font-semibold text-[#005faf] hover:underline">
+          Kembali ke daftar kegiatan
+        </Link>
+      </main>
+    );
+  }
 
   return (
     <div className="bg-[#f8f9ff] min-h-screen pb-14">
@@ -244,7 +346,7 @@ export default function DetailKegiatan({ user, onOpenLogin }: DetailKegiatanProp
                   Target Peserta
                 </div>
                 <div className="font-heading font-bold text-[15px] text-[#002552] mt-0.5">
-                  {event.audience}
+                  {activeApiDetail ? 'Sesuai sasaran kegiatan' : event.audience}
                 </div>
                 <div className="text-[12px] text-[#43474f] mt-0.5">
                   Tersedia kuota hybrid 10 kursi umum non-UISI
@@ -562,7 +664,6 @@ export default function DetailKegiatan({ user, onOpenLogin }: DetailKegiatanProp
               </div>
             </div>
 
-            {/* 4. Lokasi & Fasilitas Pelaksanaan */}
             <div
               id="sec-fasilitas"
               className="bg-white rounded-2xl border border-[#c4c6d1]/70 p-6 sm:p-7 space-y-5 shadow-2xs scroll-mt-36"
@@ -627,7 +728,6 @@ export default function DetailKegiatan({ user, onOpenLogin }: DetailKegiatanProp
               </div>
             </div>
 
-            {/* 5. Narahubung & Dukungan Panitia */}
             <div
               id="sec-narahubung"
               className="bg-white rounded-2xl border border-[#c4c6d1]/70 p-6 sm:p-7 space-y-4 shadow-2xs scroll-mt-36"
@@ -723,6 +823,22 @@ export default function DetailKegiatan({ user, onOpenLogin }: DetailKegiatanProp
               </div>
 
               {/* Register CTA */}
+              {activeApiDetail && activeApiDetail.ticketTypes.length > 1 && (
+                <label className="block text-[12px] font-semibold text-[#002552]">
+                  Jenis tiket
+                  <select
+                    value={selectedTicketTypeId ?? ''}
+                    onChange={(e) => setSelectedTicketTypeId(e.target.value ? Number(e.target.value) : null)}
+                    className="mt-1 w-full rounded-xl border border-[#c4c6d1] bg-white px-3 py-2.5 text-[13px]"
+                  >
+                    {activeApiDetail.ticketTypes.map((ticket) => (
+                      <option key={ticket.id ?? 'default'} value={ticket.id ?? ''}>
+                        {ticket.name} — {Number(ticket.price) > 0 ? `Rp ${Number(ticket.price).toLocaleString('id-ID')}` : 'Gratis'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button
                 type="button"
                 onClick={registerForEvent}
@@ -735,6 +851,44 @@ export default function DetailKegiatan({ user, onOpenLogin }: DetailKegiatanProp
                 <p role="status" className="text-center text-[12px] text-[#163b70]">
                   {registrationMessage}
                 </p>
+              )}
+              {paymentRegistrationId && !paymentProofSent && (
+                <div className="space-y-2 rounded-xl border border-[#c4c6d1] bg-white p-3">
+                  <label className="block text-[12px] font-semibold text-[#002552]">
+                    Bukti pembayaran (PDF, JPG, PNG, WebP; maks. 10 MB)
+                    <input
+                      type="file"
+                      accept="application/pdf,image/jpeg,image/png,image/webp"
+                      onChange={(e) => setPaymentProofFile(e.target.files?.[0] ?? null)}
+                      className="mt-1 block w-full text-[12px]"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={uploadPaymentProof}
+                    disabled={!paymentProofFile || registrationBusy}
+                    className="w-full rounded-lg bg-[#005faf] px-3 py-2 text-[13px] font-semibold text-white disabled:opacity-50"
+                  >
+                    {registrationBusy ? 'Mengirim…' : 'Kirim Bukti Pembayaran'}
+                  </button>
+                </div>
+              )}
+              {paymentRegistrationId && paymentProofSent && (
+                <div className="space-y-2">
+                  <p className="rounded-xl bg-emerald-50 p-3 text-center text-[12px] text-emerald-800">
+                    {registrationMessage || 'Bukti sudah dikirim. Tiket aktif setelah pembayaran disetujui.'}
+                  </p>
+                  <button type="button" onClick={refreshPaymentStatus} disabled={registrationBusy}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-[12px] font-semibold disabled:opacity-50">
+                    Periksa status pembayaran
+                  </button>
+                </div>
+              )}
+              {paymentRegistrationId && !paymentProofSent && (
+                <button type="button" onClick={refreshPaymentStatus} disabled={registrationBusy}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-[12px] font-semibold disabled:opacity-50">
+                  Periksa status pembayaran
+                </button>
               )}
 
               <div className="text-center text-[11px] text-[#747780]">

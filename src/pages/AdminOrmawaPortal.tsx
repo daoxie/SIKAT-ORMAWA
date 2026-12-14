@@ -52,6 +52,7 @@ import {
   type OrgEventDetail,
   type ScheduleConflictItem,
   type StudyProgram,
+  type TicketType,
   adminApi,
   orgEventsApi,
   publicEventsApi,
@@ -74,6 +75,10 @@ interface OrmawaEventRecord {
   category: string;
   categoryId: number | null;
   location: string;
+  facilities?: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactEmail?: string;
   startAt: string;
   endAt: string;
   quota: number;
@@ -93,6 +98,7 @@ interface OrmawaEventRecord {
 interface ParticipantRecord {
   id: number;
   backendRegistrationId?: number;
+  backendPaymentId?: number;
   ticketCode: string;
   qrToken: string;
   name: string;
@@ -116,14 +122,6 @@ interface ParticipantRecord {
   certificateFileName: string | null;
   certificateNumber: string | null;
 }
-
-const ORG_NAME_BY_ID: Record<number, string> = {
-  1: 'BEM UISI',
-  2: 'SEMA UISI',
-  3: 'Himpunan Informatika UISI',
-  4: 'UKM DIGMA UISI',
-  5: 'UKM Olahraga UISI',
-};
 
 const SAMPLE_ORMAWA_EVENTS: OrmawaEventRecord[] = [
   {
@@ -459,22 +457,20 @@ export default function AdminOrmawaPortal({
   const { pathname } = useLocation();
   const navigate = useNavigate();
 
-  // Determine active organization ID from user's admin_ormawa assignment (fallback to 3 = HIMAFORKA)
+  // Use only the organization assigned to this account; never guess an organization ID.
   const activeOrgId = useMemo(() => {
     const assignment = user?.roles.find((r) => r.role === 'admin_ormawa' && r.organizationId);
-    return assignment?.organizationId ?? 3;
+    return assignment?.organizationId ?? 0;
   }, [user]);
 
-  const activeOrgName = ORG_NAME_BY_ID[activeOrgId] ?? `Ormawa #${activeOrgId}`;
+  const [activeOrgNameFromApi, setActiveOrgNameFromApi] = useState('');
+  const activeOrgName = activeOrgNameFromApi || `Organisasi #${activeOrgId}`;
 
   const [events, setEvents] = useState<OrmawaEventRecord[]>(SAMPLE_ORMAWA_EVENTS);
   const [dataSource, setDataSource] = useState<'api' | 'preview'>('preview');
-  const [categories, setCategories] = useState<{ id: number; name: string }[]>([
-    { id: 1, name: 'Seminar' },
-    { id: 2, name: 'Workshop' },
-    { id: 3, name: 'Kompetisi' },
-    { id: 4, name: 'Pengabdian Masyarakat' },
-  ]);
+  const [orgEventsReady, setOrgEventsReady] = useState(false);
+  const [orgEventsError, setOrgEventsError] = useState<string | null>(null);
+  const [categories, setCategories] = useState<{ id: number; name: string }[]>([]);
   const [studyPrograms, setStudyPrograms] = useState<StudyProgram[]>([
     { id: 1, name: 'Informatika' },
     { id: 2, name: 'Sistem Informasi' },
@@ -501,8 +497,12 @@ export default function AdminOrmawaPortal({
   // Pengajuan Kegiatan form state (/admin-ormawa/pengajuan)
   const [editingEventId, setEditingEventId] = useState<number | null>(null);
   const [formTitle, setFormTitle] = useState('');
-  const [formCategoryId, setFormCategoryId] = useState<number>(2);
+  const [formCategoryId, setFormCategoryId] = useState<number | null>(null);
   const [formLocation, setFormLocation] = useState('');
+  const [formFacilities, setFormFacilities] = useState('');
+  const [formContactName, setFormContactName] = useState('');
+  const [formContactPhone, setFormContactPhone] = useState('');
+  const [formContactEmail, setFormContactEmail] = useState('');
   const [formQuota, setFormQuota] = useState<number>(100);
   const [formStartAt, setFormStartAt] = useState('2025-06-21T08:30');
   const [formEndAt, setFormEndAt] = useState('2025-06-21T15:30');
@@ -546,9 +546,16 @@ export default function AdminOrmawaPortal({
   const [newPartPhone, setNewPartPhone] = useState('');
   const [newPartType, setNewPartType] = useState<'Mahasiswa UISI' | 'Peserta Umum'>('Mahasiswa UISI');
   const [newPartProdi, setNewPartProdi] = useState('Informatika');
+  const [newPartTicketTypeId, setNewPartTicketTypeId] = useState<number | null>(null);
+  const [externalPaymentLink, setExternalPaymentLink] = useState('');
 
   // Payment verification note
   const [paymentVerifyNote, setPaymentVerifyNote] = useState('');
+  const [ticketTypes, setTicketTypes] = useState<TicketType[]>([]);
+  const [ticketTypeName, setTicketTypeName] = useState('Umum');
+  const [ticketTypePrice, setTicketTypePrice] = useState('0');
+  const [ticketTypeQuota, setTicketTypeQuota] = useState('');
+  const [paymentRefresh, setPaymentRefresh] = useState(0);
 
   // QR Attendance scanner state (/admin-ormawa/presensi-qr)
   const [attendanceMode, setAttendanceMode] = useState<'once' | 'per_session'>('per_session');
@@ -588,9 +595,13 @@ export default function AdminOrmawaPortal({
       return {
         id: summary.id,
         title: detail?.event.title ?? summary.title,
-        category: 'Kegiatan Ormawa',
-        categoryId: 1,
+        category: detail?.event.category ?? summary.category ?? 'Belum dikategorikan',
+        categoryId: detail?.event.categoryId ?? summary.categoryId,
         location: detail?.event.location ?? 'Kampus UISI Gresik',
+        facilities: detail?.event.facilities ?? '',
+        contactName: detail?.event.contactName ?? '',
+        contactPhone: detail?.event.contactPhone ?? '',
+        contactEmail: detail?.event.contactEmail ?? '',
         startAt: detail?.event.startAt ?? summary.startAt,
         endAt: detail?.event.endAt ?? summary.endAt,
         quota: detail?.event.quota ?? 100,
@@ -614,40 +625,114 @@ export default function AdminOrmawaPortal({
     return { categories: catRes?.categories ?? null, mapped };
   }, [activeOrgId]);
 
+  useEffect(() => {
+    if (!user || activeOrgId < 1) {
+      setActiveOrgNameFromApi('');
+      return;
+    }
+    let active = true;
+    setActiveOrgNameFromApi('');
+    orgEventsApi.getOrganization(activeOrgId)
+      .then(({ organization }) => {
+        if (active) setActiveOrgNameFromApi(organization.abbreviation || organization.name);
+      })
+      .catch(() => {
+        if (active) setActiveOrgNameFromApi('');
+      });
+    return () => { active = false; };
+  }, [activeOrgId, user]);
+
   const loadOrgEvents = useCallback(async () => {
+    setOrgEventsReady(false);
+    setOrgEventsError(null);
+    if (!user || activeOrgId < 1) {
+      setEvents([]);
+      setSelectedEventId(0);
+      setActiveOperationalEventId(0);
+      setParticipants([]);
+      setDataSource('preview');
+      setOrgEventsError(user
+        ? `Akun ini belum memiliki role admin_ormawa aktif. Role terdeteksi: ${user.roles.length ? user.roles.map((role) => `${role.role}${role.organizationId ? ` (Organisasi ${role.organizationId})` : ''}`).join(', ') : 'tidak ada'}.`
+        : 'Sesi login belum dimuat. Silakan masuk kembali.');
+      setOrgEventsReady(true);
+      return;
+    }
     try {
       const { categories: nextCats, mapped } = await fetchOrgEventsPayload();
-      if (nextCats?.length) {
+      if (nextCats) {
         setCategories(nextCats);
+        setFormCategoryId((current) =>
+          current != null && nextCats.some((category) => category.id === current)
+            ? current
+            : nextCats[0]?.id ?? null,
+        );
       }
-      if (mapped.length > 0) {
-        setEvents(mapped);
-        setSelectedEventId(mapped[0].id);
-        setActiveOperationalEventId(mapped[0].id);
-      }
+      setEvents(mapped);
+      setSelectedEventId(mapped[0]?.id ?? 0);
+      setActiveOperationalEventId(mapped[0]?.id ?? 0);
+      if (mapped.length === 0) setParticipants([]);
       setDataSource('api');
-    } catch {
+    } catch (error) {
+      setEvents([]);
+      setSelectedEventId(0);
+      setActiveOperationalEventId(0);
+      setParticipants([]);
       setDataSource('preview');
+      setOrgEventsError(error instanceof ApiError
+        ? `HTTP ${error.status}: ${error.message}`
+        : error instanceof Error ? error.message : 'Tidak dapat menghubungi API organisasi.');
+    } finally {
+      setOrgEventsReady(true);
     }
-  }, [fetchOrgEventsPayload]);
+  }, [activeOrgId, fetchOrgEventsPayload, user]);
 
   useEffect(() => {
     let active = true;
+    setOrgEventsReady(false);
+    setOrgEventsError(null);
+    if (!user || activeOrgId < 1) {
+      setEvents([]);
+      setSelectedEventId(0);
+      setActiveOperationalEventId(0);
+      setParticipants([]);
+      setDataSource('preview');
+      setOrgEventsError(user
+        ? `Akun ini belum memiliki role admin_ormawa aktif. Role terdeteksi: ${user.roles.length ? user.roles.map((role) => `${role.role}${role.organizationId ? ` (Organisasi ${role.organizationId})` : ''}`).join(', ') : 'tidak ada'}.`
+        : 'Sesi login belum dimuat. Silakan masuk kembali.');
+      setOrgEventsReady(true);
+      return () => { active = false; };
+    }
     fetchOrgEventsPayload()
       .then(({ categories: nextCats, mapped }) => {
         if (!active) return;
-        if (nextCats?.length) {
+        if (nextCats) {
           setCategories(nextCats);
+          setFormCategoryId((current) =>
+            current != null && nextCats.some((category) => category.id === current)
+              ? current
+              : nextCats[0]?.id ?? null,
+          );
         }
-        if (mapped.length > 0) {
-          setEvents(mapped);
-          setSelectedEventId(mapped[0].id);
-          setActiveOperationalEventId(mapped[0].id);
-        }
+        setEvents(mapped);
+        setSelectedEventId(mapped[0]?.id ?? 0);
+        setActiveOperationalEventId(mapped[0]?.id ?? 0);
+        if (mapped.length === 0) setParticipants([]);
         setDataSource('api');
       })
-      .catch(() => {
-        if (active) setDataSource('preview');
+      .catch((error) => {
+        if (active) {
+          setEvents([]);
+          setSelectedEventId(0);
+          setActiveOperationalEventId(0);
+          setParticipants([]);
+          setDataSource('preview');
+          setOrgEventsError(error instanceof ApiError
+            ? `HTTP ${error.status}: ${error.message}`
+            : error instanceof Error ? error.message : 'Tidak dapat menghubungi API organisasi.');
+        }
+      })
+      .finally(() => {
+        if (active) setOrgEventsReady(true);
       });
 
     adminApi
@@ -660,10 +745,14 @@ export default function AdminOrmawaPortal({
     return () => {
       active = false;
     };
-  }, [fetchOrgEventsPayload]);
+  }, [activeOrgId, fetchOrgEventsPayload, user]);
 
   // Load organization calendar range
   useEffect(() => {
+    if (!user || activeOrgId < 1) {
+      setCalendarItems([]);
+      return;
+    }
     const start = new Date(Date.UTC(calendarMonth.year, calendarMonth.month, 1));
     const end = new Date(Date.UTC(calendarMonth.year, calendarMonth.month + 1, 0));
     const fromStr = start.toISOString().slice(0, 10);
@@ -696,7 +785,7 @@ export default function AdminOrmawaPortal({
         }));
         setCalendarItems(derived);
       });
-  }, [activeOrgId, activeOrgName, calendarMonth, events]);
+  }, [activeOrgId, activeOrgName, calendarMonth, events, user]);
 
   const navItems: SidebarNavItem[] = useMemo(
     () => [
@@ -879,20 +968,29 @@ export default function AdminOrmawaPortal({
   );
 
   const eventParticipants = useMemo(
-    () => participants.filter((p) => p.eventId === (activeOpEvent?.id ?? 201)),
-    [participants, activeOpEvent],
+    () => activeOpEvent
+      ? participants.filter((p) => p.eventId === activeOpEvent.id)
+      : dataSource === 'preview' ? participants.filter((p) => p.eventId === 201) : [],
+    [participants, activeOpEvent, dataSource],
+  );
+  const activeTicketTypes = useMemo(
+    () => ticketTypes.filter((ticket) => ticket.isActive !== false),
+    [ticketTypes],
   );
 
   useEffect(() => {
     if (dataSource !== 'api' || !activeOpEvent?.id) return;
     let active = true;
-    orgEventsApi.listExternalParticipants(activeOrgId, activeOpEvent.id)
-      .then(({ participants: rows }) => {
+    Promise.all([
+      orgEventsApi.listExternalParticipants(activeOrgId, activeOpEvent.id),
+      orgEventsApi.listPayments(activeOrgId, activeOpEvent.id),
+    ])
+      .then(([{ participants: rows }, { payments }]) => {
         if (!active) return;
-        const apiParticipants: ParticipantRecord[] = rows.map((row: ExternalParticipantRegistration) => ({
+        const externalRows: ParticipantRecord[] = rows.map((row: ExternalParticipantRegistration) => ({
           id: 100000000 + row.registrationId,
           backendRegistrationId: row.registrationId,
-          ticketCode: row.ticketCode ?? 'Menunggu verifikasi',
+          ticketCode: row.ticketCode ?? (Number(row.price ?? 0) > 0 ? 'Menunggu pembayaran' : 'Menunggu verifikasi'),
           qrToken: '',
           name: row.name,
           nimOrIdentity: '-',
@@ -906,10 +1004,39 @@ export default function AdminOrmawaPortal({
           verificationStatus: row.status === 'registered'
             ? 'Terverifikasi'
             : row.status === 'rejected' ? 'Ditolak' : 'Menunggu Verifikasi',
-          paymentStatus: 'Gratis',
+          paymentStatus: Number(row.price ?? 0) > 0 ? 'Menunggu Verifikasi' : 'Gratis',
           paymentAmount: Number(row.price ?? 0),
-          paymentMethod: 'Tanpa Biaya (Gratis)',
+          paymentMethod: Number(row.price ?? 0) > 0 ? 'Transfer / unggah bukti' : 'Tanpa Biaya (Gratis)',
           paymentRef: '-',
+          attendanceStatus: 'Belum Hadir',
+          attendedSession: null,
+          checkInTime: null,
+          certificateStatus: 'Belum Diunggah',
+          certificateFileName: null,
+          certificateNumber: null,
+        }));
+        const paymentRows: ParticipantRecord[] = payments.map((payment) => ({
+          id: 200000000 + Number(payment.registrationId),
+          backendRegistrationId: Number(payment.registrationId),
+          backendPaymentId: Number(payment.paymentId),
+          ticketCode: '-',
+          qrToken: '',
+          name: payment.studentName ?? payment.externalName ?? 'Peserta',
+          nimOrIdentity: '-',
+          email: payment.email ?? '-',
+          phone: '-',
+          studyProgram: payment.externalParticipantId ? 'Peserta eksternal' : 'Mahasiswa UISI',
+          participantType: payment.externalParticipantId ? 'Peserta Umum' : 'Mahasiswa UISI',
+          eventId: activeOpEvent.id,
+          eventTitle: activeOpEvent.title,
+          registeredAt: payment.submittedAt ? formatWibDateTime(payment.submittedAt) : '-',
+          verificationStatus: payment.status === 'confirmed' ? 'Terverifikasi'
+            : payment.status === 'rejected' ? 'Ditolak' : 'Menunggu Verifikasi',
+          paymentStatus: payment.status === 'confirmed' ? 'Lunas'
+            : payment.status === 'rejected' ? 'Ditolak' : 'Menunggu Verifikasi',
+          paymentAmount: Number(payment.amount),
+          paymentMethod: 'Transfer / unggah bukti',
+          paymentRef: `Bukti #${payment.paymentId}`,
           attendanceStatus: 'Belum Hadir',
           attendedSession: null,
           checkInTime: null,
@@ -919,12 +1046,26 @@ export default function AdminOrmawaPortal({
         }));
         setParticipants((prev) => [
           ...prev.filter((item) => item.eventId !== activeOpEvent.id),
-          ...apiParticipants,
+          ...externalRows,
+          ...paymentRows,
         ]);
       })
       .catch(() => null);
     return () => { active = false; };
-  }, [activeOpEvent?.id, activeOpEvent?.title, activeOrgId, dataSource]);
+  }, [activeOpEvent?.id, activeOpEvent?.title, activeOrgId, dataSource, paymentRefresh]);
+
+  useEffect(() => {
+    if (dataSource !== 'api' || !activeOpEvent?.id) {
+      setTicketTypes([]);
+      return;
+    }
+    setNewPartTicketTypeId(null);
+    let active = true;
+    orgEventsApi.listTicketTypes(activeOrgId, activeOpEvent.id)
+      .then(({ ticketTypes: rows }) => { if (active) setTicketTypes(rows); })
+      .catch(() => { if (active) setTicketTypes([]); });
+    return () => { active = false; };
+  }, [activeOpEvent?.id, activeOrgId, dataSource]);
 
   const selectedParticipant = useMemo(
     () =>
@@ -938,8 +1079,12 @@ export default function AdminOrmawaPortal({
   const handleEditDraftInForm = (ev: OrmawaEventRecord) => {
     setEditingEventId(ev.id);
     setFormTitle(ev.title);
-    setFormCategoryId(ev.categoryId ?? 2);
+    setFormCategoryId(ev.categoryId);
     setFormLocation(ev.location);
+    setFormFacilities(ev.facilities ?? '');
+    setFormContactName(ev.contactName ?? '');
+    setFormContactPhone(ev.contactPhone ?? '');
+    setFormContactEmail(ev.contactEmail ?? '');
     setFormQuota(ev.quota);
     setFormStartAt(toLocalDatetimeInputValue(ev.startAt));
     setFormEndAt(toLocalDatetimeInputValue(ev.endAt));
@@ -961,7 +1106,12 @@ export default function AdminOrmawaPortal({
   const resetSubmissionForm = () => {
     setEditingEventId(null);
     setFormTitle('');
+    setFormCategoryId(categories[0]?.id ?? null);
     setFormLocation('');
+    setFormFacilities('');
+    setFormContactName('');
+    setFormContactPhone('');
+    setFormContactEmail('');
     setFormQuota(100);
     setFormDescription('');
     setFormRequirements('');
@@ -988,6 +1138,19 @@ export default function AdminOrmawaPortal({
       });
       return;
     }
+    if (formCategoryId == null || !categories.some((category) => category.id === formCategoryId)) {
+      setBannerMessage({ type: 'error', text: 'Pilih kategori kegiatan yang tersedia dari database sebelum menyimpan.' });
+      return;
+    }
+
+    if (!orgEventsReady) {
+      setBannerMessage({ type: 'info', text: 'Sedang memuat data organisasi dari server. Tunggu sebentar lalu coba lagi.' });
+      return;
+    }
+    if (dataSource !== 'api') {
+      setBannerMessage({ type: 'error', text: 'Pengajuan belum disimpan karena portal belum tersambung ke API organisasi. Masuk kembali dan pastikan kegiatan organisasi berhasil dimuat dari server, lalu coba lagi.' });
+      return;
+    }
 
     setSavingSubmission(true);
     setConflictErrors([]);
@@ -997,6 +1160,10 @@ export default function AdminOrmawaPortal({
       title: formTitle.trim(),
       description: formDescription.trim(),
       location: formLocation.trim(),
+      facilities: formFacilities.trim() || null,
+      contactName: formContactName.trim() || null,
+      contactPhone: formContactPhone.trim() || null,
+      contactEmail: formContactEmail.trim() || null,
       requirements: formRequirements.trim() || null,
       startAt: localInputToUtcIso(formStartAt),
       endAt: localInputToUtcIso(formEndAt),
@@ -1022,20 +1189,26 @@ export default function AdminOrmawaPortal({
             ],
     };
 
+    let targetId = editingEventId;
     try {
-      let targetId = editingEventId;
       if (targetId && dataSource === 'api') {
         await orgEventsApi.updateDraft(activeOrgId, targetId, payload);
       } else if (dataSource === 'api') {
         const created = await orgEventsApi.createDraft(activeOrgId, payload);
         targetId = created.event.id;
+        setEditingEventId(targetId);
       }
 
       if (dataSource === 'api' && targetId) {
-        if (proposalFile) {
+        const savedEvent = await orgEventsApi.getOrgEvent(activeOrgId, targetId);
+        const proposalAlreadySaved = savedEvent.event.status === 'draft' &&
+          savedEvent.documents.some((document) => document.type === 'proposal');
+        const kakAlreadySaved = savedEvent.event.status === 'draft' &&
+          savedEvent.documents.some((document) => document.type === 'kak');
+        if (proposalFile && !proposalAlreadySaved) {
           await orgEventsApi.uploadDocument(activeOrgId, targetId, 'proposal', proposalFile);
         }
-        if (kakFile) {
+        if (kakFile && !kakAlreadySaved) {
           await orgEventsApi.uploadDocument(activeOrgId, targetId, 'kak', kakFile);
         }
         if (submitAfterSave) {
@@ -1182,15 +1355,26 @@ export default function AdminOrmawaPortal({
         resetSubmissionForm();
       }
     } catch (err) {
+      if (targetId && dataSource === 'api') {
+        setEditingEventId(targetId);
+        await loadOrgEvents();
+      }
       if (err instanceof ApiError) {
         if (err.status === 409 && err.conflicts) {
           setConflictErrors(err.conflicts);
         }
-        setBannerMessage({ type: 'error', text: err.message });
+        setBannerMessage({
+          type: 'error',
+          text: targetId
+            ? `Draf #${targetId} tetap tersimpan. ${err.message} Perbaiki bagian yang gagal lalu ajukan kembali dari draf ini.`
+            : err.message,
+        });
       } else {
         setBannerMessage({
           type: 'error',
-          text: 'Gagal menghubungi server backend saat menyimpan pengajuan.',
+          text: targetId
+            ? `Draf #${targetId} tetap tersimpan. Koneksi terputus saat mengunggah dokumen atau mengirim pengajuan. Muat ulang data lalu lanjutkan dari draf ini.`
+            : 'Gagal menghubungi server backend saat menyimpan pengajuan.',
         });
       }
     } finally {
@@ -1205,6 +1389,15 @@ export default function AdminOrmawaPortal({
     file: File | null,
   ) => {
     if (!file) return;
+    if (!orgEventsReady || dataSource !== 'api') {
+      setBannerMessage({
+        type: 'error',
+        text: !orgEventsReady
+          ? 'Data organisasi masih dimuat dari server. Tunggu sebentar lalu coba lagi.'
+          : 'Dokumen belum diunggah karena portal tidak tersambung ke API organisasi.',
+      });
+      return;
+    }
     try {
       if (dataSource === 'api') {
         await orgEventsApi.uploadDocument(activeOrgId, eventId, type, file);
@@ -1237,6 +1430,15 @@ export default function AdminOrmawaPortal({
   };
 
   const handleSubmitExistingDraft = async (ev: OrmawaEventRecord) => {
+    if (!orgEventsReady || dataSource !== 'api') {
+      setBannerMessage({
+        type: 'error',
+        text: !orgEventsReady
+          ? 'Data organisasi masih dimuat dari server. Tunggu sebentar lalu coba lagi.'
+          : 'Pengajuan tidak dikirim karena portal belum tersambung ke API organisasi. Segarkan halaman atau masuk kembali.',
+      });
+      return;
+    }
     try {
       if (dataSource === 'api') {
         await orgEventsApi.submitEvent(activeOrgId, ev.id);
@@ -1283,6 +1485,10 @@ export default function AdminOrmawaPortal({
       });
       return;
     }
+    if (dataSource === 'api' && newPartType === 'Peserta Umum' && activeTicketTypes.length > 1 && !newPartTicketTypeId) {
+      setBannerMessage({ type: 'error', text: 'Pilih jenis tiket untuk peserta eksternal.' });
+      return;
+    }
     if (dataSource === 'api' && newPartType === 'Peserta Umum') {
       try {
         const result = await orgEventsApi.addExternalParticipant(activeOrgId, activeOpEvent.id, {
@@ -1290,12 +1496,20 @@ export default function AdminOrmawaPortal({
           email: newPartEmail.trim(),
           institution: newPartProdi.trim() || null,
           phone: newPartPhone.trim() || null,
+          ...(newPartTicketTypeId ? { ticketTypeId: newPartTicketTypeId } :
+            activeTicketTypes.length === 1 && activeTicketTypes[0].id ? { ticketTypeId: activeTicketTypes[0].id } : {}),
         });
         const row = result.participant;
+        const isPaid = Number(row.price ?? 0) > 0;
+        if (isPaid && row.paymentAccessToken) {
+          setExternalPaymentLink(`${window.location.origin}/external-payment/${row.registrationId}#${encodeURIComponent(row.paymentAccessToken)}`);
+        } else {
+          setExternalPaymentLink('');
+        }
         const created: ParticipantRecord = {
           id: 100000000 + row.registrationId,
           backendRegistrationId: row.registrationId,
-          ticketCode: 'Menunggu verifikasi',
+          ticketCode: isPaid ? 'Menunggu pembayaran' : 'Menunggu verifikasi',
           qrToken: '',
           name: row.name,
           nimOrIdentity: '-',
@@ -1307,9 +1521,9 @@ export default function AdminOrmawaPortal({
           eventTitle: activeOpEvent.title,
           registeredAt: 'Baru saja',
           verificationStatus: 'Menunggu Verifikasi',
-          paymentStatus: 'Gratis',
-          paymentAmount: 0,
-          paymentMethod: 'Tanpa Biaya (Gratis)',
+          paymentStatus: isPaid ? 'Menunggu Verifikasi' : 'Gratis',
+          paymentAmount: Number(row.price ?? 0),
+          paymentMethod: isPaid ? 'Transfer / unggah bukti' : 'Tanpa Biaya (Gratis)',
           paymentRef: '-',
           attendanceStatus: 'Belum Hadir',
           attendedSession: null,
@@ -1324,7 +1538,7 @@ export default function AdminOrmawaPortal({
         setNewPartNim('');
         setNewPartEmail('');
         setNewPartPhone('');
-        setBannerMessage({ type: 'success', text: 'Peserta eksternal dicatat dan menunggu verifikasi.' });
+        setBannerMessage({ type: 'success', text: isPaid ? 'Peserta eksternal didaftarkan. Bagikan tautan pembayaran di bawah kepada peserta.' : 'Peserta eksternal dicatat dan menunggu verifikasi.' });
       } catch (error) {
         setBannerMessage({ type: 'error', text: error instanceof Error ? error.message : 'Gagal menambahkan peserta eksternal.' });
       }
@@ -1409,10 +1623,49 @@ export default function AdminOrmawaPortal({
   };
 
   // Verify payment transaction (FR-12)
-  const handleVerifyPayment = (
+  const handleVerifyPayment = async (
     participantId: number,
     decision: 'Lunas' | 'Ditolak',
   ) => {
+    const participant = participants.find((item) => item.id === participantId);
+    if (dataSource === 'api' && (!participant?.backendPaymentId || !participant.backendRegistrationId)) {
+      setBannerMessage({ type: 'error', text: 'Tidak ada bukti pembayaran dari server yang dapat diverifikasi.' });
+      return;
+    }
+    if (dataSource === 'api' && participant?.backendPaymentId && participant.backendRegistrationId) {
+      if (decision === 'Ditolak' && !paymentVerifyNote.trim()) {
+        setBannerMessage({ type: 'error', text: 'Isi catatan alasan penolakan sebelum memproses.' });
+        return;
+      }
+      try {
+        const result = await orgEventsApi.reviewPayment(
+          activeOrgId,
+          activeOpEvent.id,
+          participant.backendRegistrationId,
+          participant.backendPaymentId,
+          decision === 'Lunas' ? 'confirmed' : 'rejected',
+          paymentVerifyNote.trim() || undefined,
+        );
+        setParticipants((prev) => prev.map((item) => item.id === participantId
+          ? {
+              ...item,
+              paymentStatus: decision,
+              verificationStatus: decision === 'Lunas' ? 'Terverifikasi' : item.verificationStatus,
+              ticketCode: result.registration.ticketCode ?? item.ticketCode,
+            }
+          : item));
+        setPaymentVerifyNote('');
+        setBannerMessage({
+          type: decision === 'Lunas' ? 'success' : 'info',
+          text: decision === 'Lunas'
+            ? 'Pembayaran dikonfirmasi dan tiket peserta diaktifkan.'
+            : 'Bukti pembayaran ditolak. Peserta dapat mengunggah bukti baru.',
+        });
+      } catch (error) {
+        setBannerMessage({ type: 'error', text: error instanceof Error ? error.message : 'Gagal memproses pembayaran.' });
+      }
+      return;
+    }
     setParticipants((prev) =>
       prev.map((p) =>
         p.id === participantId
@@ -1433,6 +1686,30 @@ export default function AdminOrmawaPortal({
           ? 'Pembayaran berhasil diverifikasi! Tiket QR peserta otomatis diaktifkan.'
           : 'Bukti pembayaran ditolak dan notifikasi revisi dikirim ke peserta.',
     });
+  };
+
+  const handleCreateTicketType = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (dataSource !== 'api' || !activeOpEvent) return;
+    const price = Number(ticketTypePrice);
+    const quota = ticketTypeQuota.trim() ? Number(ticketTypeQuota) : null;
+    if (!ticketTypeName.trim() || !Number.isFinite(price) || price < 0 ||
+        (quota !== null && (!Number.isInteger(quota) || quota < 1))) {
+      setBannerMessage({ type: 'error', text: 'Isi nama tiket, harga valid, dan kuota berupa bilangan positif.' });
+      return;
+    }
+    try {
+      const { ticketType } = await orgEventsApi.createTicketType(activeOrgId, activeOpEvent.id, {
+        name: ticketTypeName.trim(), price, quota,
+      });
+      setTicketTypes((previous) => [...previous, ticketType]);
+      setTicketTypeName('');
+      setTicketTypePrice('0');
+      setTicketTypeQuota('');
+      setBannerMessage({ type: 'success', text: `Jenis tiket ${ticketType.name} berhasil ditambahkan.` });
+    } catch (error) {
+      setBannerMessage({ type: 'error', text: error instanceof Error ? error.message : 'Gagal menambahkan jenis tiket.' });
+    }
   };
 
   // QR Attendance check-in handler with duplicate prevention (FR-15)
@@ -2382,6 +2659,26 @@ export default function AdminOrmawaPortal({
 
     return (
       <div className="space-y-6">
+        {!orgEventsReady ? (
+          <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
+            Memuat data kegiatan dari server...
+          </div>
+        ) : dataSource !== 'api' ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+            {activeOrgId < 1 ? (
+              <>
+                <div>Akun {user?.email ?? 'ini'} belum memiliki role Admin Ormawa dengan organisasi aktif. Pengajuan tidak bisa dikirim dengan akun ini.</div>
+                <div className="mt-1">{orgEventsError ?? 'Masuk menggunakan akun Admin Ormawa, atau minta Super Admin memasang role Admin Ormawa pada organisasi yang benar.'}</div>
+              </>
+            ) : (
+              <>
+                <div>Portal belum berhasil memuat kegiatan dari server untuk organisasi ID {activeOrgId}. Pengajuan dalam mode ini tidak akan disimpan.</div>
+                <div className="mt-1">Penyebab: {orgEventsError ?? 'belum diketahui'}</div>
+                <button type="button" onClick={() => void loadOrgEvents()} className="mt-3 rounded-lg border border-amber-400 px-3 py-1.5 font-semibold hover:bg-amber-100">Coba muat ulang</button>
+              </>
+            )}
+          </div>
+        ) : null}
         {/* 4 Summary Cards */}
         <section className="grid grid-cols-2 xl:grid-cols-4 gap-4">
           <div className="bg-white rounded-2xl border border-[#c4c6d1]/50 p-4.5 shadow-xs">
@@ -2717,13 +3014,16 @@ export default function AdminOrmawaPortal({
 
             <div>
               <label className="block text-[12.5px] font-bold text-[#0b1c30] mb-1.5">
-                Kategori Kegiatan
+                Kategori Kegiatan *
               </label>
               <select
-                value={formCategoryId}
-                onChange={(e) => setFormCategoryId(Number(e.target.value))}
+                value={formCategoryId ?? ''}
+                required
+                disabled={categories.length === 0}
+                onChange={(e) => setFormCategoryId(e.target.value ? Number(e.target.value) : null)}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/70 text-[13.5px]"
               >
+                {categories.length === 0 && <option value="">Kategori belum tersedia di database</option>}
                 {categories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
                     {cat.name}
@@ -2741,6 +3041,58 @@ export default function AdminOrmawaPortal({
                 value={formLocation}
                 onChange={(e) => setFormLocation(e.target.value)}
                 placeholder="Contoh: Auditorium Gedung B Kampus UISI"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/70 text-[13.5px]"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-[12.5px] font-bold text-[#0b1c30] mb-1.5">
+                Fasilitas Kegiatan
+              </label>
+              <textarea
+                rows={2}
+                value={formFacilities}
+                onChange={(e) => setFormFacilities(e.target.value)}
+                placeholder="Tuliskan fasilitas yang benar-benar tersedia, jika ada"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/70 text-[13.5px]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[12.5px] font-bold text-[#0b1c30] mb-1.5">
+                Nama Narahubung
+              </label>
+              <input
+                type="text"
+                value={formContactName}
+                onChange={(e) => setFormContactName(e.target.value)}
+                placeholder="Nama panitia yang dapat dihubungi"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/70 text-[13.5px]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[12.5px] font-bold text-[#0b1c30] mb-1.5">
+                Nomor Narahubung
+              </label>
+              <input
+                type="tel"
+                value={formContactPhone}
+                onChange={(e) => setFormContactPhone(e.target.value)}
+                placeholder="Nomor telepon/WhatsApp panitia"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/70 text-[13.5px]"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-[12.5px] font-bold text-[#0b1c30] mb-1.5">
+                Email Narahubung
+              </label>
+              <input
+                type="email"
+                value={formContactEmail}
+                onChange={(e) => setFormContactEmail(e.target.value)}
+                placeholder="Email panitia (opsional)"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/70 text-[13.5px]"
               />
             </div>
@@ -3548,6 +3900,19 @@ export default function AdminOrmawaPortal({
               placeholder="Program Studi / Instansi"
               className="px-3.5 py-2.5 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/70 text-[13px]"
             />
+            {dataSource === 'api' && newPartType === 'Peserta Umum' && activeTicketTypes.length > 0 && (
+              <select value={newPartTicketTypeId ?? ''}
+                onChange={(event) => setNewPartTicketTypeId(event.target.value ? Number(event.target.value) : null)}
+                required={activeTicketTypes.length > 1}
+                className="px-3.5 py-2.5 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/70 text-[13px]">
+                {activeTicketTypes.length > 1 && <option value="">Pilih jenis tiket *</option>}
+                {activeTicketTypes.map((ticket) => (
+                  <option key={ticket.id ?? ticket.name} value={ticket.id ?? ''}>
+                    {ticket.name} - {Number(ticket.price) > 0 ? `Rp ${Number(ticket.price).toLocaleString('id-ID')}` : 'Gratis'}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <button
             type="submit"
@@ -3555,6 +3920,14 @@ export default function AdminOrmawaPortal({
           >
             Simpan &amp; Terbitkan Tiket Peserta
           </button>
+          {externalPaymentLink && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-[12px] text-blue-950 space-y-2">
+              <p>Bagikan tautan ini kepada peserta untuk unggah bukti dan memeriksa status pembayaran:</p>
+              <a className="block break-all font-semibold underline" href={externalPaymentLink} target="_blank" rel="noreferrer">{externalPaymentLink}</a>
+              <button type="button" onClick={() => void navigator.clipboard.writeText(externalPaymentLink)}
+                className="rounded-lg bg-white px-3 py-1.5 font-semibold border border-blue-200">Salin tautan</button>
+            </div>
+          )}
         </form>
       </section>
     </div>
@@ -3562,7 +3935,8 @@ export default function AdminOrmawaPortal({
 
   // 6. VERIFIKASI PEMBAYARAN (Figma 3417:2608)
   const renderVerifikasiPembayaran = () => {
-    const paidRows = participants.filter((p) => p.paymentAmount > 0);
+    const paidRows = participants.filter((p) => p.paymentAmount > 0 &&
+      (dataSource !== 'api' || Boolean(p.backendPaymentId)));
     const activePayment =
       paidRows.find((p) => p.id === selectedParticipantId) ?? paidRows[0];
 
@@ -3602,9 +3976,15 @@ export default function AdminOrmawaPortal({
             <h3 className="font-heading font-bold text-[16px] text-[#0b1c30]">
               Daftar Transaksi Pendaftaran Berbayar
             </h3>
-            <span className="text-[12px] text-[#747780]">
-              Klik baris transaksi untuk memeriksa bukti bayar
-            </span>
+            <div className="flex items-center gap-3">
+              {dataSource === 'api' && (
+                <button type="button" onClick={() => setPaymentRefresh((value) => value + 1)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-[12px] font-semibold hover:bg-slate-50">
+                  Muat ulang
+                </button>
+              )}
+              <span className="text-[12px] text-[#747780]">Klik baris transaksi untuk memeriksa bukti bayar</span>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -3673,7 +4053,7 @@ export default function AdminOrmawaPortal({
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Simulated Receipt Preview */}
+              {/* Bukti pembayaran peserta */}
               <div className="p-5 rounded-2xl bg-[#f8f9ff] border border-[#c4c6d1]/70 space-y-3">
                 <div className="flex items-center justify-between border-b border-slate-200 pb-3">
                   <div>
@@ -3704,13 +4084,24 @@ export default function AdminOrmawaPortal({
                     <span className="font-medium">{activePayment.registeredAt}</span>
                   </div>
                 </div>
+                {activePayment.backendPaymentId && (
+                  <iframe
+                    title="Bukti pembayaran peserta"
+                    src={orgEventsApi.paymentProofUrl(
+                      activeOrgId,
+                      activeOpEvent.id,
+                      activePayment.backendPaymentId,
+                    )}
+                    className="h-[360px] w-full rounded-xl border border-slate-200 bg-white"
+                  />
+                )}
               </div>
 
               {/* Action Controls */}
               <div className="space-y-4">
                 <div>
                   <label className="block text-[12.5px] font-bold text-[#0b1c30] mb-1.5">
-                    Catatan Verifikasi Bendahara Ormawa (Opsional)
+                    Catatan Verifikasi Bendahara Ormawa {activePayment.paymentStatus === 'Menunggu Verifikasi' ? '(wajib saat menolak)' : '(opsional)'}
                   </label>
                   <textarea
                     rows={3}
@@ -3720,22 +4111,20 @@ export default function AdminOrmawaPortal({
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/70 text-[13px]"
                   />
                 </div>
-                <div className="flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    onClick={() => handleVerifyPayment(activePayment.id, 'Lunas')}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-[13px] font-bold hover:bg-emerald-700 cursor-pointer"
-                  >
-                    <Check className="w-4 h-4" /> Setujui Pembayaran &amp; Aktifkan Tiket
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleVerifyPayment(activePayment.id, 'Ditolak')}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-red-300 text-red-600 text-[13px] font-bold hover:bg-red-50 cursor-pointer"
-                  >
-                    <X className="w-4 h-4" /> Tolak Bukti Pembayaran
-                  </button>
-                </div>
+                {activePayment.paymentStatus === 'Menunggu Verifikasi' ? (
+                  <div className="flex flex-wrap gap-3">
+                    <button type="button" onClick={() => handleVerifyPayment(activePayment.id, 'Lunas')}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-[13px] font-bold hover:bg-emerald-700 cursor-pointer">
+                      <Check className="w-4 h-4" /> Setujui Pembayaran &amp; Aktifkan Tiket
+                    </button>
+                    <button type="button" onClick={() => handleVerifyPayment(activePayment.id, 'Ditolak')}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-red-300 text-red-600 text-[13px] font-bold hover:bg-red-50 cursor-pointer">
+                      <X className="w-4 h-4" /> Tolak Bukti Pembayaran
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-[13px] text-slate-600">Transaksi ini sudah diproses dengan status: <strong>{activePayment.paymentStatus}</strong>.</p>
+                )}
               </div>
             </div>
           </section>
@@ -3748,6 +4137,33 @@ export default function AdminOrmawaPortal({
   const renderManajemenTiket = () => (
     <div className="space-y-6">
       {renderOperationalEventPicker()}
+
+      <section className="bg-white rounded-2xl border border-[#c4c6d1]/50 p-5 shadow-xs space-y-4">
+        <div>
+          <h3 className="font-heading font-bold text-[16px] text-[#0b1c30]">Jenis tiket pendaftaran</h3>
+          <p className="mt-1 text-[12.5px] text-[#747780]">Atur tiket gratis atau berbayar sebelum mengajukan kegiatan. Setelah ada pendaftaran, jenis tiket tidak dapat ditambah.</p>
+        </div>
+        {ticketTypes.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {ticketTypes.map((ticket) => (
+              <span key={ticket.id ?? ticket.name} className="rounded-lg bg-[#f8f9ff] border border-slate-200 px-3 py-2 text-[12px]">
+                <strong>{ticket.name}</strong> · {ticket.price > 0 ? `Rp ${Number(ticket.price).toLocaleString('id-ID')}` : 'Gratis'} · Kuota {ticket.quota ?? 'tanpa batas'}
+              </span>
+            ))}
+          </div>
+        )}
+        {dataSource === 'api' && activeOpEvent && ['draft', 'revision'].includes(activeOpEvent.status) && (
+          <form onSubmit={handleCreateTicketType} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <input value={ticketTypeName} onChange={(event) => setTicketTypeName(event.target.value)} maxLength={100} required placeholder="Nama tiket" className="px-3 py-2 rounded-lg border border-slate-300 text-[13px]" />
+            <input type="number" min="0" step="0.01" value={ticketTypePrice} onChange={(event) => setTicketTypePrice(event.target.value)} required placeholder="Harga (Rp)" className="px-3 py-2 rounded-lg border border-slate-300 text-[13px]" />
+            <input type="number" min="1" step="1" value={ticketTypeQuota} onChange={(event) => setTicketTypeQuota(event.target.value)} placeholder="Kuota (opsional)" className="px-3 py-2 rounded-lg border border-slate-300 text-[13px]" />
+            <button type="submit" className="px-4 py-2 rounded-lg bg-[#005faf] text-white text-[13px] font-bold hover:bg-[#004a8c]">Tambah jenis tiket</button>
+          </form>
+        )}
+        {dataSource === 'api' && activeOpEvent && !['draft', 'revision'].includes(activeOpEvent.status) && (
+          <p className="text-[12px] text-amber-700">Jenis tiket hanya dapat ditambah saat kegiatan masih draf atau revisi.</p>
+        )}
+      </section>
 
       {/* 5 Summary Cards */}
       <section className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
@@ -4593,13 +5009,13 @@ export default function AdminOrmawaPortal({
         <div className="p-3.5 rounded-xl bg-[#f8f9ff]">
           <div className="text-[11.5px] text-[#747780]">Nama Pengurus</div>
           <div className="font-bold text-[#0b1c30] mt-0.5">
-            {user?.name ?? 'Admin HIMA Informatika'}
+            {user?.name ?? 'Admin Ormawa'}
           </div>
         </div>
         <div className="p-3.5 rounded-xl bg-[#f8f9ff]">
           <div className="text-[11.5px] text-[#747780]">Email Institusi</div>
           <div className="font-bold text-[#0b1c30] mt-0.5">
-            {user?.email ?? 'himaforka@uisi.ac.id'}
+            {user?.email ?? 'Email belum tersedia'}
           </div>
         </div>
         <div className="p-3.5 rounded-xl bg-[#f8f9ff]">
@@ -4640,7 +5056,7 @@ export default function AdminOrmawaPortal({
       dateBadge="Kamis, 8 Mei 2025"
       navItems={navItems}
       user={user}
-      roleLabel="HIMA Informatika"
+      roleLabel={activeOrgName}
       onLogout={onLogout}
       notifications={notifications}
       unreadCount={unreadCount}

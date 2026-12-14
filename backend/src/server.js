@@ -8,6 +8,8 @@ import notificationsRouter from './notifications.js';
 import calendarRouter from './calendar.js';
 import registrationsRouter from './registrations.js';
 import externalParticipantsRouter from './external-participants.js';
+import ticketTypesRouter from './ticket-types.js';
+import paymentsRouter from './payments.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -36,14 +38,58 @@ app.use('/api/admin', requireAuth, requireSuperAdmin, adminRouter, studentsRoute
 app.use('/api', eventsRouter);
 app.use('/api', registrationsRouter);
 app.use('/api', externalParticipantsRouter);
+app.use('/api', ticketTypesRouter);
+app.use('/api', paymentsRouter);
+
+app.get('/api/review/organizations', requireAuth, async (request, response) => {
+  const picRoles = request.auth.roles.filter((assignment) => assignment.role === 'pic_ormawa');
+  if (!picRoles.length) return response.status(403).json({ error: 'Akses khusus Kemahasiswaan.' });
+
+  const hasGlobalScope = picRoles.some((assignment) => assignment.organizationId == null);
+  const organizationIds = [...new Set(picRoles.map((assignment) => Number(assignment.organizationId)).filter((id) => id > 0))];
+  let organizations;
+  if (hasGlobalScope) {
+    [organizations] = await pool.execute(
+      `SELECT id, name, abbreviation, type, description, is_active AS isActive
+       FROM organizations WHERE is_active = 1 ORDER BY name, id`,
+    );
+  } else if (organizationIds.length) {
+    [organizations] = await pool.execute(
+      `SELECT id, name, abbreviation, type, description, is_active AS isActive
+       FROM organizations WHERE is_active = 1 AND id IN (${organizationIds.map(() => '?').join(',')})
+       ORDER BY name, id`,
+      organizationIds,
+    );
+  } else {
+    organizations = [];
+  }
+  return response.json({ organizations });
+});
+
+app.get('/api/organizations/:organizationId',
+  requireAuth,
+  requireOrganizationRole('admin_ormawa', 'pic_ormawa'),
+  async (request, response) => {
+    const [organizations] = await pool.execute(
+      `SELECT id, name, abbreviation, type, description, is_active AS isActive
+       FROM organizations WHERE id = ? AND is_active = 1 LIMIT 1`,
+      [Number(request.params.organizationId)],
+    );
+    if (!organizations.length) return response.status(404).json({ error: 'Organisasi aktif tidak ditemukan.' });
+    return response.json({ organization: organizations[0] });
+  },
+);
 
 app.get('/api/organizations/:organizationId/events',
   requireAuth,
   requireOrganizationRole('admin_ormawa', 'pic_ormawa'),
   async (request, response) => {
     const [events] = await pool.execute(
-      `SELECT id, title, approval_status AS approvalStatus, start_at AS startAt, end_at AS endAt
-       FROM events WHERE organization_id = ? ORDER BY start_at DESC LIMIT 100`,
+      `SELECT e.id, e.title, e.approval_status AS approvalStatus,
+              e.start_at AS startAt, e.end_at AS endAt,
+              e.category_id AS categoryId, c.name AS category
+       FROM events e LEFT JOIN event_categories c ON c.id = e.category_id
+       WHERE e.organization_id = ? ORDER BY e.start_at DESC, e.id DESC LIMIT 100`,
       [Number(request.params.organizationId)],
     );
     response.json({ events });
@@ -53,6 +99,9 @@ app.get('/api/organizations/:organizationId/events',
 app.use((error, _request, response, _next) => {
   if (error.status === 400 && error.type === 'entity.parse.failed') {
     return response.status(400).json({ error: 'Format JSON tidak valid.' });
+  }
+  if (error.status === 413 && error.type === 'entity.too.large') {
+    return response.status(413).json({ error: 'Ukuran file melebihi batas 10 MB.' });
   }
   console.error('API request failed:', error);
   return response.status(500).json({ error: 'Terjadi kesalahan pada server.' });

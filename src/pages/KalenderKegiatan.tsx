@@ -1,822 +1,201 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  Calendar as CalendarIcon,
-  Download,
-  RefreshCw,
-  Search,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  MapPin,
-  Users,
-  CheckCircle2,
-  Plus,
-  ShieldCheck,
-  Award,
-  Sparkles,
-  FileText,
-  ArrowRight,
-  Info,
-} from 'lucide-react';
-import eventUiuxKalenderImg from '../assets/images/event-uiux-kalender.png';
-import { EVENTS, formatWibDateShort, formatWibTimeRange } from '../data/events';
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, MapPin, RefreshCw, Search, Users } from 'lucide-react';
+import { formatWibDateShort, formatWibTimeRange } from '../data/events';
 import { type CalendarEventItem, publicEventsApi } from '../api/client';
 
 interface CalendarDayCell {
-  day: string;
+  date: Date;
   key: string;
-  muted?: boolean;
-  events?: {
-    title: string;
-    org: string;
-    color: string;
-    bg: string;
-    text: string;
-    slug?: string;
-  }[];
+  events: CalendarEventItem[];
 }
 
-const APRIL_CELLS: CalendarDayCell[] = [
-  { day: '31 Mar', key: 'mar-31', muted: true },
-  { day: '1', key: 'apr-1' },
-  { day: '2', key: 'apr-2' },
-  { day: '3', key: 'apr-3' },
-  { day: '4', key: 'apr-4' },
-  {
-    day: '5',
-    key: 'apr-5',
-    events: [
-      {
-        title: 'UI/UX Product Sprint',
-        org: 'DIGMA UISI',
-        color: '#f59e0b',
-        bg: 'bg-amber-50',
-        text: 'text-amber-800',
-        slug: 'workshop-uiux-sprint',
-      },
-    ],
-  },
-  { day: '6', key: 'apr-6' },
-  { day: '7', key: 'apr-7' },
-  { day: '8', key: 'apr-8' },
-  { day: '9', key: 'apr-9' },
-  { day: '10', key: 'apr-10' },
-  { day: '11', key: 'apr-11' },
-  {
-    day: '12',
-    key: 'apr-12',
-    events: [
-      {
-        title: 'Rektor Cup Futsal',
-        org: 'UKM Olahraga',
-        color: '#ef4444',
-        bg: 'bg-rose-50',
-        text: 'text-rose-800',
-        slug: 'uisi-futsal-championship',
-      },
-    ],
-  },
-  {
-    day: '13',
-    key: 'apr-13',
-    events: [
-      {
-        title: 'Final Rektor Cup',
-        org: 'UKM Olahraga',
-        color: '#ef4444',
-        bg: 'bg-rose-50',
-        text: 'text-rose-800',
-        slug: 'uisi-futsal-championship',
-      },
-    ],
-  },
-  { day: '14', key: 'apr-14' },
-  { day: '15', key: 'apr-15' },
-  { day: '16', key: 'apr-16' },
-  {
-    day: '17',
-    key: 'apr-17',
-    events: [
-      {
-        title: 'Semnas AI & Cloud',
-        org: 'HIMAFORKA',
-        color: '#005faf',
-        bg: 'bg-[#eff4ff]',
-        text: 'text-[#005faf]',
-        slug: 'seminar-nasional-ai-cloud',
-      },
-    ],
-  },
-  { day: '18', key: 'apr-18' },
-  {
-    day: '19',
-    key: 'apr-19',
-    events: [
-      {
-        title: 'Bina Desa Pesisir',
-        org: 'BEM UISI',
-        color: '#10b981',
-        bg: 'bg-emerald-50',
-        text: 'text-emerald-800',
-        slug: 'ekspedisi-desa-pesisir-gresik',
-      },
-    ],
-  },
-  {
-    day: '20',
-    key: 'apr-20',
-    events: [
-      {
-        title: 'Bina Desa (D-2)',
-        org: 'BEM UISI',
-        color: '#10b981',
-        bg: 'bg-emerald-50',
-        text: 'text-emerald-800',
-        slug: 'ekspedisi-desa-pesisir-gresik',
-      },
-    ],
-  },
-  { day: '21', key: 'apr-21' },
-  { day: '22', key: 'apr-22' },
-  { day: '23', key: 'apr-23' },
-  {
-    day: '24',
-    key: 'apr-24',
-    events: [
-      {
-        title: 'Reg. Deadline UI/UX',
-        org: 'DIGMA UISI',
-        color: '#f59e0b',
-        bg: 'bg-amber-50',
-        text: 'text-amber-800',
-        slug: 'workshop-uiux-sprint',
-      },
-    ],
-  },
-  { day: '25', key: 'apr-25' },
-  {
-    day: '26',
-    key: 'apr-26',
-    events: [
-      {
-        title: 'Workshop UI/UX',
-        org: 'DIGMA x HIMAFORKA',
-        color: '#002552',
-        bg: 'bg-[#002552]',
-        text: 'text-white',
-        slug: 'workshop-uiux-sprint',
-      },
-    ],
-  },
-  { day: '27', key: 'apr-27' },
-  {
-    day: '28',
-    key: 'apr-28',
-    events: [
-      {
-        title: 'Business Pitch Ch.',
-        org: 'DPM UISI',
-        color: '#7c3aed',
-        bg: 'bg-purple-50',
-        text: 'text-purple-800',
-        slug: 'uisi-business-innovation-challenge',
-      },
-    ],
-  },
-  { day: '29', key: 'apr-29' },
-  { day: '30', key: 'apr-30' },
-  {
-    day: '1 Mei',
-    key: 'mei-1',
-    muted: true,
-    events: [
-      {
-        title: 'Hari Buruh',
-        org: 'Libur Nasional',
-        color: '#64748b',
-        bg: 'bg-slate-100',
-        text: 'text-slate-600',
-      },
-    ],
-  },
-  {
-    day: '2 Mei',
-    key: 'mei-2',
-    muted: true,
-    events: [
-      {
-        title: 'LKMM-TM Ormawa',
-        org: 'BEM UISI',
-        color: '#005faf',
-        bg: 'bg-[#eff4ff]',
-        text: 'text-[#005faf]',
-        slug: 'lkmm-tm-uisi-2025',
-      },
-    ],
-  },
-  {
-    day: '3 Mei',
-    key: 'mei-3',
-    muted: true,
-    events: [
-      {
-        title: 'LKMM-TM (D-2)',
-        org: 'BEM UISI',
-        color: '#005faf',
-        bg: 'bg-[#eff4ff]',
-        text: 'text-[#005faf]',
-        slug: 'lkmm-tm-uisi-2025',
-      },
-    ],
-  },
-  {
-    day: '4 Mei',
-    key: 'mei-4',
-    muted: true,
-    events: [
-      {
-        title: 'LKMM-TM (D-3)',
-        org: 'BEM UISI',
-        color: '#005faf',
-        bg: 'bg-[#eff4ff]',
-        text: 'text-[#005faf]',
-        slug: 'lkmm-tm-uisi-2025',
-      },
-    ],
-  },
-];
+function toDateKey(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function categoryClasses(category: string | null) {
+  const value = category?.toLowerCase() ?? '';
+  if (value.includes('workshop') || value.includes('pelatihan')) return 'bg-amber-50 text-amber-800';
+  if (value.includes('kompetisi') || value.includes('lomba')) return 'bg-purple-50 text-purple-800';
+  if (value.includes('pengabdian')) return 'bg-emerald-50 text-emerald-800';
+  return 'bg-[#eff4ff] text-[#005faf]';
+}
 
 export default function KalenderKegiatan() {
+  const today = new Date();
+  const [month, setMonth] = useState({ year: today.getFullYear(), month: today.getMonth() });
+  const [selectedDate, setSelectedDate] = useState(toDateKey(today));
   const [viewMode, setViewMode] = useState<'bulan' | 'minggu' | 'daftar'>('bulan');
-  const [selectedDateKey, setSelectedDateKey] = useState('apr-26');
   const [searchTerm, setSearchTerm] = useState('');
-  const [syncedMessage, setSyncedMessage] = useState(false);
-  const [apiCalendarEvents, setApiCalendarEvents] = useState<CalendarEventItem[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [organizationFilter, setOrganizationFilter] = useState('');
+  const [events, setEvents] = useState<CalendarEventItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const firstOfMonth = new Date(month.year, month.month, 1);
+  const mondayOffset = (firstOfMonth.getDay() + 6) % 7;
+  const dayCount = new Date(month.year, month.month + 1, 0).getDate();
+  const cellCount = Math.ceil((mondayOffset + dayCount) / 7) * 7;
+  const gridStart = new Date(month.year, month.month, 1 - mondayOffset);
+  const gridEnd = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + cellCount - 1);
+
+  const loadCalendar = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await publicEventsApi.getPublicCalendar(toDateKey(gridStart), toDateKey(gridEnd));
+      setEvents(result.events);
+    } catch (err) {
+      setEvents([]);
+      setError(err instanceof Error ? err.message : 'Kalender tidak dapat dimuat dari server.');
+    } finally {
+      setLoading(false);
+    }
+  }, [gridStart.getTime(), gridEnd.getTime()]);
 
   useEffect(() => {
-    let cancelled = false;
-    const now = new Date();
-    const from = `${now.getFullYear()}-01-01`;
-    const to = `${now.getFullYear()}-12-31`;
-    void publicEventsApi
-      .getPublicCalendar(from, to)
-      .then((res) => {
-        if (!cancelled) setApiCalendarEvents(res.events);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    void loadCalendar();
+  }, [loadCalendar, reloadKey]);
 
-  const selectedCell = APRIL_CELLS.find((c) => c.key === selectedDateKey) || APRIL_CELLS[26];
-  const selectedSlug = selectedCell.events?.[0]?.slug || 'workshop-uiux-sprint';
-  const featuredEvent = EVENTS.find((e) => e.slug === selectedSlug) || EVENTS[0];
+  const cells = useMemo<CalendarDayCell[]>(() => Array.from({ length: cellCount }, (_, index) => {
+    const date = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + index);
+    const key = toDateKey(date);
+    return { date, key, events: events.filter((event) => toDateKey(new Date(event.startAt)) === key) };
+  }), [cellCount, events, gridStart.getTime()]);
 
-  const handleSync = () => {
-    setSyncedMessage(true);
-    setTimeout(() => setSyncedMessage(false), 2500);
+  const categories = [...new Set(events.map((event) => event.category).filter((value): value is string => Boolean(value)))].sort();
+  const organizations = [...new Set(events.map((event) => event.organization))].sort();
+  const visibleEvents = events.filter((event) => {
+    const searchable = `${event.title} ${event.organization} ${event.location}`.toLowerCase();
+    return (!searchTerm || searchable.includes(searchTerm.toLowerCase())) &&
+      (!categoryFilter || event.category === categoryFilter) &&
+      (!organizationFilter || event.organization === organizationFilter);
+  });
+  const selectedCell = cells.find((cell) => cell.key === selectedDate) ?? cells[0];
+  const selectedEvents = selectedCell?.events.filter((event) => visibleEvents.some((item) => item.id === event.id)) ?? [];
+  const monthLabel = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' })
+    .format(new Date(month.year, month.month, 1));
+  const weekCells = useMemo(() => {
+    const selectedIndex = Math.max(0, cells.findIndex((cell) => cell.key === selectedDate));
+    const weekStart = Math.floor(selectedIndex / 7) * 7;
+    return cells.slice(weekStart, weekStart + 7);
+  }, [cells, selectedDate]);
+
+  const changeMonth = (amount: number) => {
+    const next = new Date(month.year, month.month + amount, 1);
+    setMonth({ year: next.getFullYear(), month: next.getMonth() });
+    setSelectedDate(toDateKey(next));
   };
 
+  const goToToday = () => {
+    const current = new Date();
+    setMonth({ year: current.getFullYear(), month: current.getMonth() });
+    setSelectedDate(toDateKey(current));
+  };
+
+  const shownCells = viewMode === 'minggu' ? weekCells : cells;
+
   return (
-    <div className="bg-[#f8f9ff] min-h-screen pb-14">
-      {/* Top Ambient Glow & Header Banner */}
-      <section className="relative overflow-hidden bg-[#eff4ff] py-7 border-b border-[#c4c6d1]/50">
-        <div className="pointer-events-none absolute -top-24 left-[45%] w-96 h-96 rounded-full bg-[#5da2fd]/15 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 left-10 w-80 h-80 rounded-full bg-[#d7e3ff]/40 blur-2xl" />
-
-        <div className="max-w-[1280px] mx-auto px-6 relative space-y-4">
-          {/* Breadcrumb & Status Pill */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <nav className="flex items-center gap-1.5 text-[13px]">
-              <Link to="/" className="text-[#43474f] font-medium hover:text-[#005faf]">
-                Beranda
-              </Link>
-              <span className="text-[#747780]">›</span>
-              <span className="font-semibold text-[#002552]">Kalender Kegiatan</span>
-            </nav>
-
-            <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full bg-white shadow-2xs text-[11px] font-medium text-[#43474f]">
-              <span className="w-2 h-2 rounded-full bg-[#62dd9e]" />
-              <span>Sinkronisasi Akademik &amp; Ormawa Terintegrasi (Semester Genap 2024/2025)</span>
-            </div>
+    <main className="min-h-screen bg-[#f8f9ff] pb-12">
+      <section className="border-b border-[#c4c6d1]/50 bg-[#eff4ff] py-8">
+        <div className="mx-auto max-w-[1280px] space-y-2 px-6">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#005faf]">
+            <CalendarDays className="h-4 w-4" /> Kalender kegiatan
           </div>
-
-          {/* Header Content Banner */}
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pt-1">
-            <div className="space-y-1.5 max-w-[760px]">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.55px] text-[#005faf] uppercase">
-                <CalendarIcon className="w-3.5 h-3.5" />
-                <span>Agenda Terpadu Kampus UISI</span>
-              </div>
-              <h1 className="font-heading font-bold text-[30px] leading-[38px] text-[#002552]">
-                Kalender Kegiatan Mahasiswa &amp; Ormawa
-              </h1>
-              <p className="text-[14px] leading-[22px] text-[#43474f]">
-                Pantau seluruh jadwal agenda ormawa, seminar nasional, workshop teknologi, kompetisi,
-                dan pengabdian masyarakat UISI agar terencana rapi dan tidak bentrok dengan jadwal
-                perkuliahan atau ujian semester.
-              </p>
-            </div>
-
-            {/* Quick Actions & View Modes */}
-            <div className="flex flex-col sm:items-end gap-2.5 shrink-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleSync}
-                  className="px-4 py-2 rounded-lg bg-white hover:bg-[#f8f9ff] border border-[#c4c6d1]/70 text-[#002552] text-[13.5px] font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5 text-[#005faf]" />
-                  <span>{syncedMessage ? 'Tersinkronisasi!' : 'Sinkronkan iCal / Google'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-4 py-2 rounded-lg bg-white hover:bg-[#f8f9ff] border border-[#c4c6d1]/70 text-[#002552] text-[13.5px] font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#005faf]" />
-                  <span>Unduh Jadwal (PDF)</span>
-                </button>
-              </div>
-
-              <div className="bg-white p-1 rounded-xl border border-[#c4c6d1]/70 inline-flex items-center gap-1">
-                {(['bulan', 'minggu', 'daftar'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setViewMode(m)}
-                    className={`px-3.5 py-1 rounded-lg text-[13px] font-semibold capitalize transition-colors cursor-pointer ${
-                      viewMode === m
-                        ? 'bg-[#163b70] text-white'
-                        : 'text-[#43474f] hover:bg-[#eff4ff]'
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
+          <h1 className="font-heading text-3xl font-bold text-[#002552]">Kalender Kegiatan Mahasiswa &amp; Ormawa</h1>
+          <p className="text-sm text-[#43474f]">Agenda yang ditampilkan berasal dari kegiatan terpublikasi dan mengikuti sasaran akun yang sedang masuk.</p>
         </div>
       </section>
 
-      {/* Main Content Container */}
-      <section className="max-w-[1280px] mx-auto px-6 pt-6 space-y-6">
-        {/* Filter Bar */}
-        <div className="bg-white rounded-2xl border border-[#c4c6d1]/70 p-4 flex flex-col md:flex-row gap-3 shadow-2xs">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#747780] absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari agenda, workshop, atau nama ormawa..."
-              className="w-full pl-10 pr-4 py-2 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/60 text-[13.5px] focus:outline-none focus:border-[#005faf]"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 md:w-[520px]">
-            <select className="px-3 py-2 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/60 text-[13px] font-medium text-[#002552]">
-              <option>Semua Kategori</option>
-              <option>Seminar / Kuliah Tamu</option>
-              <option>Workshop &amp; Pelatihan</option>
-              <option>Kompetisi / Lomba</option>
-              <option>Pengabdian Masyarakat</option>
-            </select>
-            <select className="px-3 py-2 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/60 text-[13px] font-medium text-[#002552]">
-              <option>Semua Ormawa</option>
-              <option>BEM UISI</option>
-              <option>DPM UISI</option>
-              <option>HIMAFORKA</option>
-              <option>UKM DIGMA</option>
-            </select>
-            <select className="px-3 py-2 rounded-xl bg-[#f8f9ff] border border-[#c4c6d1]/60 text-[13px] font-medium text-[#002552]">
-              <option>Semua Sasaran</option>
-              <option>Mahasiswa UISI</option>
-              <option>Terbuka Umum</option>
-            </select>
-          </div>
+      <section className="mx-auto max-w-[1280px] space-y-5 px-6 pt-6">
+        <div className="flex flex-col gap-3 rounded-2xl border border-[#c4c6d1]/70 bg-white p-4 shadow-xs md:flex-row">
+          <label className="relative flex-1">
+            <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#747780]" />
+            <input value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder="Cari agenda, lokasi, atau ormawa..." className="w-full rounded-xl border border-[#c4c6d1]/60 bg-[#f8f9ff] py-2 pl-10 pr-4 text-sm focus:border-[#005faf] focus:outline-none" />
+          </label>
+          <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className="rounded-xl border border-[#c4c6d1]/60 bg-[#f8f9ff] px-3 py-2 text-sm text-[#002552]">
+            <option value="">Semua Kategori</option>
+            {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+          </select>
+          <select value={organizationFilter} onChange={(event) => setOrganizationFilter(event.target.value)} className="rounded-xl border border-[#c4c6d1]/60 bg-[#f8f9ff] px-3 py-2 text-sm text-[#002552]">
+            <option value="">Semua Ormawa</option>
+            {organizations.map((organization) => <option key={organization} value={organization}>{organization}</option>)}
+          </select>
+          <button type="button" onClick={() => setReloadKey((key) => key + 1)} className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#c4c6d1]/70 bg-white px-4 py-2 text-sm font-semibold text-[#002552] hover:bg-[#eff4ff]" disabled={loading}>
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Muat ulang
+          </button>
         </div>
 
-        {/* Month Navigation + Category Legend */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="w-9 h-9 rounded-xl bg-white border border-[#c4c6d1]/70 flex items-center justify-center text-[#002552] hover:bg-[#eff4ff] cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <div className="px-4 py-2 rounded-xl bg-white border border-[#c4c6d1]/70 font-heading font-bold text-[15px] text-[#002552]">
-              April 2025 ▾
-            </div>
-            <button
-              type="button"
-              className="w-9 h-9 rounded-xl bg-white border border-[#c4c6d1]/70 flex items-center justify-center text-[#002552] hover:bg-[#eff4ff] cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedDateKey('apr-26')}
-              className="ml-1 px-4 py-2 rounded-xl bg-[#e5eeff] hover:bg-[#d7e3ff] text-[#002552] text-[13px] font-semibold cursor-pointer"
-            >
-              Hari Ini
-            </button>
+            <button type="button" onClick={() => changeMonth(-1)} aria-label="Bulan sebelumnya" className="rounded-xl border border-[#c4c6d1]/70 bg-white p-2 text-[#002552] hover:bg-[#eff4ff]"><ChevronLeft className="h-4 w-4" /></button>
+            <strong className="min-w-44 rounded-xl border border-[#c4c6d1]/70 bg-white px-4 py-2 text-center capitalize text-[#002552]">{monthLabel}</strong>
+            <button type="button" onClick={() => changeMonth(1)} aria-label="Bulan berikutnya" className="rounded-xl border border-[#c4c6d1]/70 bg-white p-2 text-[#002552] hover:bg-[#eff4ff]"><ChevronRight className="h-4 w-4" /></button>
+            <button type="button" onClick={goToToday} className="rounded-xl bg-[#e5eeff] px-4 py-2 text-sm font-semibold text-[#002552] hover:bg-[#d7e3ff]">Hari ini</button>
           </div>
-
-          <div className="flex flex-wrap items-center gap-4 text-[12px] text-[#43474f]">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#005faf]" /> Seminar / Kuliah Tamu
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-amber-500" /> Workshop &amp; Pelatihan
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-purple-600" /> Kompetisi / Lomba
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#10b981]" /> Pengabdian Masyarakat
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-red-500" /> Seni &amp; Olahraga
-            </span>
+          <div className="flex gap-1 rounded-xl border border-[#c4c6d1]/70 bg-white p-1">
+            {(['bulan', 'minggu', 'daftar'] as const).map((mode) => <button key={mode} type="button" onClick={() => setViewMode(mode)} className={`rounded-lg px-3 py-1.5 text-sm font-semibold capitalize ${viewMode === mode ? 'bg-[#163b70] text-white' : 'text-[#43474f] hover:bg-[#eff4ff]'}`}>{mode}</button>)}
           </div>
         </div>
 
-        {/* Calendar Grid + Right Sidebar */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* LEFT 8 COLS: Calendar or List View */}
-          <div className="lg:col-span-8 space-y-4">
+        {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">Gagal memuat kalender dari API: {error}</div>}
+
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+          <div className="overflow-hidden rounded-2xl border border-[#c4c6d1]/70 bg-white shadow-xs lg:col-span-8">
             {viewMode === 'daftar' ? (
-              <div className="bg-white rounded-2xl border border-[#c4c6d1]/70 p-5 space-y-3 shadow-xs">
-                <h3 className="font-heading font-bold text-[17px] text-[#002552] mb-2">
-                  {apiCalendarEvents.length > 0
-                    ? `Daftar Agenda Terpublikasi (${apiCalendarEvents.length} Kegiatan)`
-                    : 'Daftar Agenda Bulan April - Mei 2025'}
-                </h3>
-                {(apiCalendarEvents.length > 0
-                  ? apiCalendarEvents
-                      .filter((e) =>
-                        searchTerm ? e.title.toLowerCase().includes(searchTerm.toLowerCase()) : true,
-                      )
-                      .map((ev) => ({
-                        id: String(ev.id),
-                        slug: String(ev.id),
-                        organizerShort: ev.organization,
-                        date: `${formatWibDateShort(ev.startAt)} • ${formatWibTimeRange(ev.startAt, ev.endAt)}`,
-                        title: ev.title,
-                        location: ev.location,
-                      }))
-                  : EVENTS.filter((e) =>
-                      searchTerm ? e.title.toLowerCase().includes(searchTerm.toLowerCase()) : true,
-                    )
-                ).map((ev) => (
-                  <Link
-                    key={ev.id}
-                    to={`/kegiatan/${ev.slug}`}
-                    className="p-4 rounded-xl bg-[#f8f9ff] hover:bg-[#eff4ff] border border-[#c4c6d1]/50 flex items-center justify-between gap-4 transition-colors"
-                  >
-                    <div>
-                      <div className="text-[11px] font-bold text-[#005faf]">
-                        {ev.organizerShort} • {ev.date}
-                      </div>
-                      <div className="font-heading font-bold text-[15px] text-[#002552]">
-                        {ev.title}
-                      </div>
-                      <div className="text-[12px] text-[#43474f] mt-0.5">{ev.location}</div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-[#005faf] shrink-0" />
-                  </Link>
-                ))}
+              <div className="space-y-3 p-5">
+                <h2 className="font-heading text-lg font-bold text-[#002552]">Agenda terpublikasi ({visibleEvents.length})</h2>
+                {!loading && !error && visibleEvents.length === 0 && <p className="rounded-xl bg-[#f8f9ff] p-5 text-sm text-[#43474f]">Tidak ada agenda terpublikasi pada periode ini.</p>}
+                {visibleEvents.map((event) => <Link key={event.id} to={`/kegiatan/${event.id}`} className="flex items-center justify-between gap-4 rounded-xl border border-[#c4c6d1]/50 bg-[#f8f9ff] p-4 hover:bg-[#eff4ff]">
+                  <div><div className="text-xs font-semibold text-[#005faf]">{event.organization} · {formatWibDateShort(event.startAt)} · {formatWibTimeRange(event.startAt, event.endAt)}</div><div className="font-semibold text-[#002552]">{event.title}</div><div className="text-sm text-[#43474f]">{event.location}</div></div><ChevronRight className="h-4 w-4 shrink-0 text-[#005faf]" />
+                </Link>)}
               </div>
             ) : (
-              <div className="bg-white rounded-2xl border border-[#c4c6d1]/70 overflow-hidden shadow-xs">
-                {/* Day Headers */}
-                <div className="grid grid-cols-7 bg-[#f8f9ff] border-b border-[#c4c6d1]/60 text-center text-[12px] font-bold text-[#43474f]">
-                  {['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((d, i) => (
-                    <div key={d} className={`py-3 ${i === 6 ? 'text-red-500' : ''}`}>
-                      {d}
-                    </div>
-                  ))}
-                </div>
-
-                {/* Day Cells */}
+              <>
+                <div className="grid grid-cols-7 border-b border-[#c4c6d1]/60 bg-[#f8f9ff] text-center text-xs font-bold text-[#43474f]">{['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((day) => <div key={day} className="py-3">{day}</div>)}</div>
                 <div className="grid grid-cols-7">
-                  {APRIL_CELLS.map((cell) => {
-                    const isSelected = cell.key === selectedDateKey;
-                    const filteredCellEvents = cell.events?.filter((ev) =>
-                      searchTerm ? ev.title.toLowerCase().includes(searchTerm.toLowerCase()) : true
-                    );
-
-                    return (
-                      <button
-                        key={cell.key}
-                        type="button"
-                        onClick={() => setSelectedDateKey(cell.key)}
-                        className={`min-h-[96px] p-2 border-b border-r border-[#c4c6d1]/40 text-left flex flex-col justify-between transition-all cursor-pointer ${
-                          isSelected
-                            ? 'ring-2 ring-inset ring-[#002552] bg-[#eff4ff]/50'
-                            : cell.muted
-                            ? 'bg-slate-50/60 text-[#747780]'
-                            : 'bg-white hover:bg-[#f8f9ff]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between w-full">
-                          <span
-                            className={`text-[12px] font-bold ${
-                              isSelected ? 'text-[#002552]' : ''
-                            }`}
-                          >
-                            {cell.day}
-                          </span>
-                          {filteredCellEvents && filteredCellEvents.length > 0 && (
-                            <span
-                              className="w-2 h-2 rounded-full"
-                              style={{ backgroundColor: filteredCellEvents[0].color }}
-                            />
-                          )}
-                        </div>
-
-                        <div className="space-y-1 w-full mt-1">
-                          {filteredCellEvents?.map((ev, i) => (
-                            <div
-                              key={i}
-                              className={`px-1.5 py-1 rounded text-[10px] font-semibold leading-tight truncate ${ev.bg} ${ev.text}`}
-                            >
-                              {ev.title}
-                            </div>
-                          ))}
-                        </div>
-                      </button>
-                    );
+                  {shownCells.map((cell) => {
+                    const dayEvents = cell.events.filter((event) => visibleEvents.some((visible) => visible.id === event.id));
+                    const isSelected = cell.key === selectedDate;
+                    const isToday = cell.key === toDateKey(new Date());
+                    return <button key={cell.key} type="button" onClick={() => setSelectedDate(cell.key)} className={`min-h-24 border-b border-r border-[#c4c6d1]/40 p-2 text-left ${isSelected ? 'bg-[#eff4ff] ring-2 ring-inset ring-[#163b70]' : cell.date.getMonth() !== month.month ? 'bg-slate-50 text-slate-400' : 'hover:bg-[#f8f9ff]'}`}>
+                      <span className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${isToday ? 'bg-[#163b70] text-white' : ''}`}>{cell.date.getDate()}</span>
+                      <div className="mt-1 space-y-1">{dayEvents.slice(0, 2).map((event) => <div key={event.id} title={event.title} className={`truncate rounded px-1.5 py-1 text-[10px] font-semibold ${categoryClasses(event.category)}`}>{event.title}</div>)}{dayEvents.length > 2 && <div className="text-[10px] text-[#43474f]">+{dayEvents.length - 2} agenda</div>}</div>
+                    </button>;
                   })}
                 </div>
-
-                <div className="px-4 py-3 bg-[#f8f9ff] flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#43474f]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Info className="w-3.5 h-3.5 text-[#005faf]" />
-                    Klik tanggal mana pun pada kalender untuk melihat daftar kegiatan lengkap hari
-                    tersebut.
-                  </span>
-                  <span className="font-semibold text-[#002552]">
-                    Total 9 Agenda Terdaftar di April 2025
-                  </span>
-                </div>
-              </div>
+                <div className="flex items-center justify-between bg-[#f8f9ff] px-4 py-3 text-xs text-[#43474f]"><span>{loading ? 'Memuat data kalender...' : error ? 'Data kalender tidak tersedia.' : 'Data sesuai rentang tanggal yang dipilih.'}</span><strong>Total agenda: {visibleEvents.length}</strong></div>
+              </>
             )}
-
-            {/* UAS Notice Banner */}
-            <div className="bg-white rounded-2xl border border-[#c4c6d1]/70 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-2xs">
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#163b70] text-white flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="font-heading font-bold text-[14px] text-[#002552]">
-                    Periode Bebas Kegiatan Ormawa: Ujian Akhir Semester (UAS)
-                  </h4>
-                  <p className="text-[12px] text-[#43474f] mt-0.5">
-                    Sesuai SK Rektor UISI No. 042/UISI/AKAD/2024, seluruh ormawa dilarang
-                    menyelenggarakan kegiatan luring selama masa minggu tenang dan pekan UAS.
-                  </p>
-                </div>
-              </div>
-              <span className="px-3 py-1 rounded-full bg-red-50 text-red-600 text-[11px] font-bold shrink-0">
-                16 Juni - 28 Juni 2025
-              </span>
-            </div>
           </div>
 
-          {/* RIGHT 4 COLS: Agenda Hari Terpilih + Upcoming + Pengurus CTA */}
-          <div className="lg:col-span-4 space-y-5">
-            {/* Agenda Hari Terpilih */}
-            <div className="bg-white rounded-2xl border border-[#c4c6d1]/70 p-5 shadow-xs space-y-4">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-[10px] font-bold tracking-wider text-[#005faf] uppercase">
-                    Agenda Hari Terpilih
-                  </div>
-                  <h3 className="font-heading font-bold text-[18px] text-[#002552]">
-                    {selectedCell.day.includes('Mei')
-                      ? `${selectedCell.day} 2025`
-                      : `Tanggal ${selectedCell.day} April 2025`}
-                  </h3>
-                </div>
-                <span className="px-2.5 py-1 rounded-full bg-[#eff4ff] text-[#005faf] text-[11px] font-semibold">
-                  {featuredEvent.category}
-                </span>
-              </div>
+          <aside className="space-y-4 lg:col-span-4">
+            <section className="space-y-3 rounded-2xl border border-[#c4c6d1]/70 bg-white p-5 shadow-xs">
+              <div><div className="text-[10px] font-bold uppercase tracking-wide text-[#005faf]">Agenda tanggal terpilih</div><h2 className="font-heading text-lg font-bold capitalize text-[#002552]">{selectedCell ? new Intl.DateTimeFormat('id-ID', { dateStyle: 'full' }).format(selectedCell.date) : 'Pilih tanggal'}</h2></div>
+              {selectedEvents.length === 0 && <p className="rounded-xl bg-[#f8f9ff] p-4 text-sm text-[#43474f]">{loading ? 'Memuat agenda...' : 'Tidak ada agenda terpublikasi pada tanggal ini.'}</p>}
+              {selectedEvents.map((event) => <Link key={event.id} to={`/kegiatan/${event.id}`} className="block rounded-xl bg-[#f8f9ff] p-4 hover:bg-[#eff4ff]">
+                <span className={`inline-block rounded px-2 py-1 text-[11px] font-semibold ${categoryClasses(event.category)}`}>{event.category ?? 'Kegiatan'}</span>
+                <h3 className="mt-2 font-semibold text-[#002552]">{event.title}</h3>
+                <p className="mt-1 flex items-center gap-2 text-xs text-[#43474f]"><Users className="h-3.5 w-3.5 text-[#005faf]" />{event.organization}</p>
+                <p className="mt-1 flex items-center gap-2 text-xs text-[#43474f]"><Clock className="h-3.5 w-3.5 text-[#005faf]" />{formatWibTimeRange(event.startAt, event.endAt)}</p>
+                <p className="mt-1 flex items-center gap-2 text-xs text-[#43474f]"><MapPin className="h-3.5 w-3.5 text-[#005faf]" />{event.location}</p>
+              </Link>)}
+            </section>
 
-              <div className="relative h-36 rounded-xl overflow-hidden">
-                <img
-                  src={
-                    featuredEvent.slug === 'workshop-uiux-sprint'
-                      ? eventUiuxKalenderImg
-                      : featuredEvent.image
-                  }
-                  alt={featuredEvent.title}
-                  className="w-full h-full object-cover"
-                />
-                <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md bg-[#002552]/85 text-white text-[11px] font-semibold">
-                  {featuredEvent.skpiPoints} Poin SKPI Kemahasiswaan
-                </span>
-                <span className="absolute bottom-2.5 right-2.5 px-2.5 py-0.5 rounded-md bg-white/95 text-[#002552] text-[11px] font-bold">
-                  {featuredEvent.quotaStatusText}
-                </span>
-              </div>
-
-              <div className="space-y-2">
-                <h4 className="font-heading font-bold text-[15px] text-[#002552]">
-                  {featuredEvent.title}
-                </h4>
-                <div className="space-y-1 text-[12px] text-[#43474f]">
-                  <div className="flex items-center gap-2">
-                    <Users className="w-3.5 h-3.5 text-[#005faf]" />
-                    <span>{featuredEvent.organizerShort}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Clock className="w-3.5 h-3.5 text-[#005faf]" />
-                    <span>{featuredEvent.time}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <MapPin className="w-3.5 h-3.5 text-[#005faf]" />
-                    <span>{featuredEvent.location}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#10b981]" />
-                    <span>Sertifikat Resmi Kemahasiswaan + Lunch Box</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
-                <Link
-                  to={`/kegiatan/${featuredEvent.slug}`}
-                  className="py-2 rounded-xl bg-[#eff4ff] hover:bg-[#e5eeff] text-[#002552] text-[13px] font-semibold text-center"
-                >
-                  Lihat Detail
-                </Link>
-                <Link
-                  to={`/kegiatan/${featuredEvent.slug}`}
-                  className="py-2 rounded-xl bg-[#163b70] hover:bg-[#002552] text-white text-[13px] font-semibold text-center"
-                >
-                  Daftar Cepat
-                </Link>
-              </div>
-            </div>
-
-            {/* Agenda Mendatang Minggu Ini */}
-            <div className="bg-white rounded-2xl border border-[#c4c6d1]/70 p-5 shadow-2xs space-y-3.5">
-              <div className="flex items-center justify-between">
-                <h3 className="font-heading font-bold text-[15px] text-[#002552]">
-                  Agenda Mendatang Minggu Ini
-                </h3>
-                <Link
-                  to="/jelajahi"
-                  className="text-[12px] font-semibold text-[#005faf] hover:underline"
-                >
-                  Lihat Semua
-                </Link>
-              </div>
-
-              <div className="space-y-2.5">
-                {[
-                  {
-                    day: '28',
-                    mon: 'SEN',
-                    tag: 'Kompetisi',
-                    title: 'UISI Business Pitch Challenge 2025',
-                    sub: 'DPM UISI • Auditorium Kampus B',
-                    time: '08:00 WIB',
-                    slug: 'uisi-business-innovation-challenge',
-                  },
-                  {
-                    day: '02',
-                    mon: 'JUM',
-                    tag: 'Pelatihan BEM',
-                    title: 'LKMM-TM Kepengurusan Ormawa UISI',
-                    sub: 'BEM UISI • Villa Claket Pacet Mojokerto',
-                    time: '3 Hari',
-                    slug: 'lkmm-tm-uisi-2025',
-                  },
-                  {
-                    day: '07',
-                    mon: 'RAB',
-                    tag: 'Workshop Teknik',
-                    title: 'Hands-on Smart Industry 4.0 & IoT',
-                    sub: 'HME UISI • Gedung Pusat Riset Semen',
-                    time: '13:00 WIB',
-                    slug: 'seminar-nasional-ai-cloud',
-                  },
-                ].map((ag, i) => (
-                  <Link
-                    key={i}
-                    to={`/kegiatan/${ag.slug}`}
-                    className="p-3 rounded-xl bg-[#f8f9ff] hover:bg-[#eff4ff] border border-[#c4c6d1]/40 flex items-center justify-between gap-3 transition-colors"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-lg bg-[#e5eeff] text-[#002552] flex flex-col items-center justify-center shrink-0">
-                        <span className="text-[9px] font-bold uppercase">{ag.mon}</span>
-                        <span className="font-heading font-bold text-[15px] leading-none">
-                          {ag.day}
-                        </span>
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[10px] font-bold text-[#005faf]">{ag.tag}</div>
-                        <div className="font-heading font-bold text-[13px] text-[#002552] truncate">
-                          {ag.title}
-                        </div>
-                        <div className="text-[11px] text-[#43474f] truncate">{ag.sub}</div>
-                      </div>
-                    </div>
-                    <span className="text-[11px] font-semibold text-[#747780] shrink-0">
-                      {ag.time}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            </div>
-
-            {/* Pengurus Ormawa CTA */}
-            <div className="rounded-2xl bg-gradient-to-br from-[#002552] to-[#163b70] p-6 text-white space-y-3 shadow-md">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#9bc5ff]">
-                <Plus className="w-3.5 h-3.5" />
-                <span>Pengurus Ormawa</span>
-              </div>
-              <h3 className="font-heading font-bold text-[18px] leading-snug">
-                Ingin Mendaftarkan Agenda Baru di Kalender?
-              </h3>
-              <p className="text-[12.5px] text-white/80 leading-[19px]">
-                Daftarkan proposal acara organisasi mahasiswa Anda minimal 14 hari sebelum hari-H
-                untuk validasi tempat, izin rektorat, dan penerbitan SKPI.
-              </p>
-              <Link
-                to="/jelajahi"
-                className="w-full py-2.5 rounded-xl bg-[#005faf] hover:bg-[#0b70c7] text-white text-[13px] font-semibold flex items-center justify-center gap-2 transition-colors"
-              >
-                <span>Ajukan Agenda Baru</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom SIAKAD & SIKAT Sync Banner */}
-        <div className="bg-white rounded-3xl border border-[#c4c6d1]/70 p-7 sm:p-10 shadow-xs">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            <div className="lg:col-span-7 space-y-4">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#eff4ff] text-[#005faf] text-[12px] font-semibold">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Sinkronisasi Otomatis SIAKAD &amp; SIKAT</span>
-              </div>
-              <h2 className="font-heading font-bold text-[26px] leading-[1.25] text-[#002552]">
-                Punya Kegiatan Ormawa tapi Khawatir Bentrok dengan Kuliah &amp; Ujian?
-              </h2>
-              <p className="text-[14px] leading-[22px] text-[#43474f]">
-                Sistem SIKAT ORMAWA secara cerdas memvalidasi jadwal acara terhadap data jadwal
-                ruang kelas SIAKAD UISI secara realtime. Hindari penolakan izin ruangan dan
-                optimalkan partisipasi peserta dengan sinkronisasi kalender terpusat.
-              </p>
-              <div className="flex flex-wrap items-center gap-4 pt-1 text-[13px] font-semibold text-[#005faf]">
-                <Link
-                  to="/kegiatan/workshop-uiux-sprint"
-                  className="inline-flex items-center gap-1.5 hover:underline"
-                >
-                  <Award className="w-4 h-4" /> Pelajari Mekanisme Poin SKPI
-                </Link>
-                <span className="text-[#c4c6d1]">•</span>
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1.5 hover:underline cursor-pointer"
-                >
-                  <FileText className="w-4 h-4" /> Unduh Template Proposal Ormawa 2025
-                </button>
-              </div>
-            </div>
-
-            <div className="lg:col-span-5 grid grid-cols-2 gap-4">
-              {[
-                { num: '142', label: 'Kegiatan Sukses Tahun Ini', color: 'text-[#002552]' },
-                { num: '100%', label: 'Terintegrasi SKPI UISI', color: 'text-[#002552]' },
-                { num: '28', label: 'Ormawa & UKM Aktif', color: 'text-[#002552]' },
-                { num: '< 48 Jam', label: 'Waktu Respon Verifikasi', color: 'text-[#047857]' },
-              ].map((stat) => (
-                <div
-                  key={stat.label}
-                  className="bg-[#f8f9ff] rounded-2xl border border-[#c4c6d1]/50 p-5 space-y-1"
-                >
-                  <div className={`font-heading font-extrabold text-[28px] ${stat.color}`}>
-                    {stat.num}
-                  </div>
-                  <div className="text-[12px] text-[#43474f] font-medium">{stat.label}</div>
-                </div>
-              ))}
-            </div>
-          </div>
+            <section className="space-y-3 rounded-2xl border border-[#c4c6d1]/70 bg-white p-5 shadow-xs">
+              <h2 className="font-heading font-bold text-[#002552]">Agenda mendatang</h2>
+              {visibleEvents.filter((event) => new Date(event.endAt).getTime() >= Date.now()).slice(0, 3).map((event) => <Link key={event.id} to={`/kegiatan/${event.id}`} className="block rounded-xl border border-[#c4c6d1]/40 p-3 hover:bg-[#f8f9ff]"><div className="text-xs text-[#005faf]">{formatWibDateShort(event.startAt)} · {event.organization}</div><div className="mt-1 text-sm font-semibold text-[#002552]">{event.title}</div></Link>)}
+              {!loading && visibleEvents.filter((event) => new Date(event.endAt).getTime() >= Date.now()).length === 0 && <p className="text-sm text-[#43474f]">Belum ada agenda mendatang yang dipublikasikan.</p>}
+            </section>
+          </aside>
         </div>
       </section>
-    </div>
+    </main>
   );
 }

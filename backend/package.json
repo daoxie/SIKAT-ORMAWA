@@ -9,6 +9,7 @@
     "dev": "node --env-file-if-exists=.env --watch src/server.js",
     "start": "node --env-file-if-exists=.env src/server.js",
     "bootstrap:admin": "node --env-file-if-exists=.env src/bootstrap-admin.js",
+    "admin:create-super": "node --env-file-if-exists=.env src/create-superadmin.js",
     "test": "node --test"
   },
   "dependencies": {

@@ -65,6 +65,7 @@ export default function PortalLayout({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const canSwitchPortals = user?.roles.some((assignment) => assignment.role === 'super_admin') ?? false;
 
   const handleLogoutClick = () => {
     onLogout();
@@ -281,34 +282,38 @@ export default function PortalLayout({
                       {user?.email ?? 'Mode Pratinjau UI'}
                     </div>
                   </div>
-                  <Link
-                    to="/"
-                    onClick={() => setProfileMenuOpen(false)}
-                    className="block px-4 py-2 text-[#43474f] hover:bg-[#eff4ff] hover:text-[#002552]"
-                  >
-                    Portal Beranda Publik
-                  </Link>
-                  <Link
-                    to="/super-admin"
-                    onClick={() => setProfileMenuOpen(false)}
-                    className="block px-4 py-2 text-[#43474f] hover:bg-[#eff4ff] hover:text-[#002552]"
-                  >
-                    Portal Super Admin
-                  </Link>
-                  <Link
-                    to="/kemahasiswaan"
-                    onClick={() => setProfileMenuOpen(false)}
-                    className="block px-4 py-2 text-[#43474f] hover:bg-[#eff4ff] hover:text-[#002552]"
-                  >
-                    Portal Kemahasiswaan
-                  </Link>
-                  <Link
-                    to="/admin-ormawa"
-                    onClick={() => setProfileMenuOpen(false)}
-                    className="block px-4 py-2 text-[#43474f] hover:bg-[#eff4ff] hover:text-[#002552]"
-                  >
-                    Portal Admin Ormawa
-                  </Link>
+                  {canSwitchPortals && (
+                    <>
+                      <Link
+                        to="/"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="block px-4 py-2 text-[#43474f] hover:bg-[#eff4ff] hover:text-[#002552]"
+                      >
+                        Portal Beranda Publik
+                      </Link>
+                      <Link
+                        to="/super-admin"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="block px-4 py-2 text-[#43474f] hover:bg-[#eff4ff] hover:text-[#002552]"
+                      >
+                        Portal Super Admin
+                      </Link>
+                      <Link
+                        to="/kemahasiswaan"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="block px-4 py-2 text-[#43474f] hover:bg-[#eff4ff] hover:text-[#002552]"
+                      >
+                        Portal Kemahasiswaan
+                      </Link>
+                      <Link
+                        to="/admin-ormawa"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="block px-4 py-2 text-[#43474f] hover:bg-[#eff4ff] hover:text-[#002552]"
+                      >
+                        Portal Admin Ormawa
+                      </Link>
+                    </>
+                  )}
                   <div className="border-t border-slate-100 mt-1 pt-1">
                     <button
                       type="button"

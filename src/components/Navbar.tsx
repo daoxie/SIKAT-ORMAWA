@@ -88,15 +88,17 @@ export default function Navbar({
 
         {/* Auth Actions & Notification Bell */}
         <div className="hidden md:flex items-center gap-2.5 shrink-0">
-          <NotificationBell
-            user={user}
-            notifications={notifications}
-            unreadCount={unreadCount}
-            source={notificationSource}
-            onMarkAsRead={onMarkNotificationRead}
-            onMarkAllAsRead={onMarkAllNotificationsRead}
-            onOpenAuthModal={onOpenAuthModal}
-          />
+          {user && (
+            <NotificationBell
+              user={user}
+              notifications={notifications}
+              unreadCount={unreadCount}
+              source={notificationSource}
+              onMarkAsRead={onMarkNotificationRead}
+              onMarkAllAsRead={onMarkAllNotificationsRead}
+              onOpenAuthModal={onOpenAuthModal}
+            />
+          )}
           {user ? (
             <>
               {getHomeRouteForUser(user) !== '/' && (
@@ -168,18 +170,20 @@ export default function Navbar({
             >
               Kalender Kegiatan
             </NavLink>
-            <NavLink
-              to="/notifikasi"
-              onClick={() => setMobileOpen(false)}
-              className="py-2 text-[15px] font-semibold text-[#43474f] flex items-center justify-between"
-            >
-              <span>Notifikasi</span>
-              {unreadCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-[#005faf] text-white text-[11px] font-bold">
-                  {unreadCount} Baru
-                </span>
-              )}
-            </NavLink>
+            {user && (
+              <NavLink
+                to="/notifikasi"
+                onClick={() => setMobileOpen(false)}
+                className="py-2 text-[15px] font-semibold text-[#43474f] flex items-center justify-between"
+              >
+                <span>Notifikasi</span>
+                {unreadCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#005faf] text-white text-[11px] font-bold">
+                    {unreadCount} Baru
+                  </span>
+                )}
+              </NavLink>
+            )}
           </div>
           <div className="flex gap-2 pt-2 border-t border-slate-100">
             {user ? (
